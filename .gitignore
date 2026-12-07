@@ -1,0 +1,68 @@
+# Configuration personnelle et secrets
+config.local.*
+.env
+.env.*
+!.env.example
+!.env.sample
+/auth.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Copies, listes d’étudiants et sauvegardes locales
+# Placer les sauvegardes JSON dans sauvegardes/ ou exports/.
+# Les autres JSON restent versionnables (manifestes et future configuration PHP).
+/exemple/
+/donnees/
+/copies/
+/imports/
+/exports/
+/sauvegardes/
+/backups/
+/uploads/
+*.pdf
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.ods
+*.zip
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+
+# Résultats de tests, dépendances installées et caches
+/tests/artifacts/
+/test-results/
+/playwright-report/
+node_modules/
+.npm/
+.cache/
+__pycache__/
+*.py[cod]
+.venv/
+.venv-*/
+venv/
+*.log
+/logs/
+
+# Fichiers personnels de macOS et des éditeurs
+.DS_Store
+._*
+.Spotlight-V100/
+.Trashes/
+__MACOSX/
+.vscode/
+.idea/
+*.code-workspace
+*.swp
+*.swo
+*~
+.Rhistory
+.RData
+.Ruserdata
+/statistiques.txt
+
+# Conserver vendor/ : bibliothèques embarquées et licences nécessaires à l’application.

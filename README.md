@@ -1,0 +1,294 @@
+# Copies — préparation et correction des examens
+
+Application HTML/CSS/JavaScript locale, à ouvrir par double-clic sur **index.html dans Chrome**. Aucun serveur ni installation n'est nécessaire. Les bibliothèques PDF et le moteur PaddleOCR sont inclus ; seules les actions GPT nécessitent Internet.
+
+Après clonage du dépôt, créer la configuration personnelle :
+
+```sh
+cp config.example.js config.local.js
+```
+
+La clé peut ensuite être saisie dans **Réglages GPT**, ou dans ce fichier local.
+`config.local.js`, les copies et listes du dossier `exemple/`, les fichiers PDF et
+CSV, et les résultats générés dans `tests/artifacts/` sont exclus de Git. Placer
+les sauvegardes JSON dans `sauvegardes/` ou `exports/`, également exclus. Conserver
+les sources des tests, le dossier `vendor/` et ses licences dans le dépôt. Les
+copies d’exemple sont à remettre localement pour les tests qui les utilisent.
+
+L’exclusion de Git ne protège pas un fichier publié sur un serveur web. Avant un
+hébergement public, déplacer la clé API vers le serveur PHP : une clé présente
+dans un JavaScript chargé par le navigateur est accessible aux visiteurs.
+
+## Préparer un examen
+
+1. Cliquer sur **Créer un examen** et saisir son titre. Le titre reste modifiable en haut de l'éditeur.
+2. Importer la **feuille réponse vierge en PDF**, ou la déposer dans le lecteur. Les PDF multipages sont pris en charge, jusqu'à 80 Mo.
+3. Choisir **Zone Prénom Nom** puis tracer un cadre autour de l'emplacement de l'identité. Une seule zone d'identité est conservée pour l'examen.
+4. Choisir **Ajouter une question**, puis tracer sa zone de réponse. Plusieurs questions peuvent occuper la même page. Chaque question a une zone sur une page.
+5. Renseigner l'intitulé, l'énoncé, la description de la réponse attendue, les points et les critères du barème.
+6. Ajouter les autres questions. Cliquer sur une question dans la liste pour retrouver sa page et sa configuration.
+
+Les champs sont sauvegardés automatiquement, même s'ils sont encore incomplets. La mention **Prêt pour les copies** apparaît lorsque le PDF, l'identité et au moins une question sont entièrement configurés. Les onglets **Copies**, **Attribution**, **Correction**, puis **Résultats et exports**, permettent d’importer, d’identifier, de corriger les copies et d’exporter les notes.
+
+Dans **Mes examens**, l’icône de duplication en bas à droite de chaque carte crée un nouvel examen nommé **« Titre — copie »**. Elle reprend uniquement la configuration : feuille réponse vierge, zones, questions, énoncés, réponses attendues, points et barèmes, même incomplets. Les lots de copies, la liste des étudiants, les attributions et les corrections ne sont pas repris. Les deux examens restent indépendants.
+
+À côté, l’icône de téléchargement exporte la **sauvegarde complète en JSON** de l’examen, avec ses copies, attributions et corrections, directement depuis la liste. L’icône de corbeille supprime l’examen après confirmation de son titre et des données concernées. La suppression se fait depuis ces cartes.
+
+Le barème est **additif, avec des critères notés en tout ou rien** : un critère parfaitement validé rapporte exactement tous ses points ; sinon, il rapporte zéro. Aucun point partiel n’est attribué dans un critère. Les pondérations décimales restent possibles (par exemple, un critère vaut 1,5 point : il rapporte 0 ou 1,5 point). La somme des pondérations doit être égale au total de la question. Une incohérence est signalée sans effacer le brouillon.
+
+## Ajuster les zones
+
+- Cliquer sur une zone ou sur son entrée dans la liste pour la sélectionner.
+- Déplacer le cadre ou tirer ses coins pour le redimensionner.
+- Utiliser les flèches du clavier lorsque le cadre a le focus ; Maj accélère le déplacement.
+- Modifier les coordonnées en pourcentage dans **Vérifier la zone sélectionnée**.
+- **Retirer la zone** ou la touche Supprimer retire le cadre, en conservant la configuration de la question. Sélectionner la question sans zone puis dessiner son nouveau cadre.
+- Le zoom ne change pas les coordonnées de la zone. La page et les coordonnées normalisées sont enregistrées.
+
+Remplacer le PDF demande confirmation. Si des lots sont déjà associés à l’examen, le remplacement du gabarit est bloqué : conserver cet examen et en créer un autre, ou supprimer ses lots après les avoir exportés. Les zones sont alors effacées pour être redessinées sur le nouveau document ; les questions, énoncés, réponses attendues et barèmes sont conservés. Un PDF invalide ne remplace pas le document précédent.
+
+## Importer les lots de copies
+
+1. Ouvrir un examen puis l’onglet **Copies**. Une feuille réponse doit avoir été importée pour connaître le nombre de pages attendu par étudiant.
+2. Cliquer sur **Importer un lot PDF**, ou déposer un PDF dans cet onglet. Plusieurs fichiers peuvent être choisis : chacun devient un lot distinct. Les imports suivants complètent l’examen.
+3. Le contenu imprimé des pages est recalé automatiquement sur le gabarit, localement et sans LLM. Vérifier ensuite le découpage proposé. Par exemple, un PDF de 8 pages avec un gabarit de 2 pages produit 4 copies : 1–2, 3–4, 5–6 et 7–8.
+4. Ouvrir une copie depuis sa vignette, vérifier ses pages et les cadres du gabarit, puis ajuster si nécessaire.
+5. Cliquer sur **Valider le lot** une fois le découpage et les zones vérifiés. Cette validation prépare l’étape d’attribution ; elle n’identifie et ne note pas encore les étudiants.
+
+Les lots restent dans leur ordre d’import. Le même PDF n’est pas ajouté deux fois à un examen : la comparaison repose sur une empreinte SHA-256 calculée localement. Un fichier invalide n’empêche pas l’import des autres fichiers sélectionnés.
+
+### Vérifier le découpage
+
+Dans **Vérifier le découpage**, chaque ligne contient les pages source d’une copie. Leur ordre est celui des pages du gabarit : `4, 3` inverse les deux pages d’une copie. Les virgules, espaces, points-virgules et plages comme `1-3` sont acceptés.
+
+- Ajouter ou retirer des groupes de copies, puis **Appliquer le découpage**.
+- Renseigner les pages de garde ou pages blanches dans **Pages ignorées**. **Recalculer les groupes** reforme des groupes réguliers en écartant ces pages ; appliquer ensuite ce découpage.
+- Les pages en doublon sont refusées à l’application. Les pages non attribuées et les copies incomplètes sont signalées ; elles doivent être corrigées avant de valider le lot.
+- Les brouillons de découpage sont sauvegardés même s’ils contiennent une erreur. Ils restent distincts du dernier découpage appliqué, et sont retrouvés après fermeture.
+
+Toutes les pages doivent être attribuées une seule fois à une copie ou être explicitement ignorées. Chaque copie doit avoir autant de pages que le gabarit pour valider le lot.
+
+### Aligner les scans et les zones
+
+Les copies scannées peuvent présenter une impression réduite, des marges différentes et une légère inclinaison. Reporter les pourcentages du gabarit ne suffit pas dans ce cas. L’application compare les textes et traits imprimés avec la feuille réponse, puis estime une échelle, un décalage et un faible redressement. Les écritures ajoutées sont tolérées par ce calcul ; aucun texte manuscrit n’est reconnu ou envoyé à un service.
+
+- Les **nouveaux imports** sont recalés automatiquement.
+- Pour un **lot déjà importé**, cliquer sur **Recaler ce lot**, puis vérifier les cadres et valider à nouveau le lot. Il n’est pas nécessaire de réimporter le PDF.
+- Les **zones retouchées individuellement** sont conservées sur le même contenu scanné, sans bloquer le recalage des autres questions de la page. Les anciennes retouches de la zone d’identité sont prises en charge. Si des réglages **globaux** (angle, décalage, échelle) ont été modifiés manuellement, leur remplacement demande confirmation avec les valeurs avant/après.
+- **Recaler cette page** traite uniquement la page affichée et conserve ses zones retouchées individuellement. Les changements de réglages globaux manuels sont proposés pour confirmation après le calcul ; si les repères ne sont pas reconnus, les réglages précédents sont conservés.
+- Si les repères sont insuffisants, les proportions trop différentes ou la correspondance incertaine, l’application le signale et ne propose pas de déplacement automatique arbitraire. Corriger l’orientation si nécessaire, puis réessayer ou ajuster les cadres manuellement.
+- **Annuler le recalage** ou Échap interrompt le calcul sans appliquer de transformation partielle. Pendant un import, le PDF reste importé avec les coordonnées du gabarit ; le recalage pourra être relancé ensuite.
+
+Le calcul utilise les repères imprimés de toute la page ; il corrige donc la zone d’identité et les zones des questions ensemble. Il ne modifie ni les octets du PDF ni les coordonnées définies dans le gabarit. Les ajustements et leur origine sont inclus dans la sauvegarde de l’examen.
+
+Dans une copie, les réglages s’appliquent uniquement à la **page source affichée** :
+
+- orientation par quarts de tour et redressement fin de −10° à +10° ;
+- décalage horizontal/vertical des cadres et échelle par rapport au centre de la page ;
+- déplacement et redimensionnement de chaque cadre, à la souris, au clavier ou par ses coordonnées ;
+- aperçu PNG exact du recadrage corrigé, calculé localement.
+
+**Réinitialiser cette page** annule ses réglages ; **Reprendre la zone du gabarit** annule uniquement l’ajustement individuel du cadre sélectionné. Les réglages globaux de la page restent alors actifs.
+
+Les PDF originaux et le gabarit ne sont pas modifiés. Le recadrage utilise le rendu après correction d’orientation et de redressement. Les zones qui débordent de la page sont signalées et empêchent la validation. En modifiant le découpage, les ajustements individuels d’une page qui change de position dans le gabarit sont réinitialisés ; sa correction d’orientation et ses réglages manuels globaux sont conservés. Un recalage automatique lié à une autre position dans le gabarit est retiré ; relancer alors **Recaler ce lot**.
+
+Modifier les cadres d’un lot ou les zones du gabarit nécessite une nouvelle vérification du lot. Modifier le titre du lot ou naviguer dans ses copies ne retire pas sa validation.
+
+Aucun appel LLM ou autre accès réseau n’est effectué pendant l’import, l’affichage ou l’ajustement. Les PDF des copies sont stockés localement, séparément des métadonnées de découpage et d’alignement.
+
+## Attribuer les étudiants
+
+1. Vérifier les cadres et **Valider le lot** dans **Copies**, puis ouvrir **Attribution**. Chaque ligne affiche l’extrait « Prénom Nom » et l’identité associée. **Voir la copie** retourne directement à sa page d’identité pour ajuster le cadre.
+   Si le lot n’est pas encore validé, Attribution indique le nombre de copies à vérifier et explique le blocage. **Vérifier le lot dans Copies** ouvre directement la copie concernée ; vérifier le découpage et les zones puis cliquer sur **Valider le lot**. Les questions et la liste d’étudiants peuvent encore être absentes : elles ne bloquent pas l’identification.
+2. Facultatif : **Importer un CSV** avec deux colonnes, et une troisième colonne **Email** facultative pour l’envoi des copies. Virgule, point-virgule et tabulation sont acceptés, ainsi que UTF-8 et Windows-1252. Vérifier l’aperçu, l’ordre **Prénom, Nom** ou **Nom, Prénom** (l’email reste en troisième colonne), et la présence éventuelle d’une ligne d’en-tête. Sans en-tête, la première ligne reste un étudiant. Limites : 5 Mo et 10 000 étudiants. Les homonymes restent des entrées distinctes, repérées par leur ligne du CSV.
+3. La reconnaissance utilise uniquement **PaddleOCR · local**, sans sélection de moteur ni réglage GPT pour les identités. PaddleOCR ne demande aucune clé : ses modèles multilingues PP-OCRv6 small et ses bibliothèques sont embarqués dans `vendor/paddle.local.js`, chargé uniquement à la première lecture. Les pixels sont traités dans un Worker local, sans accès réseau. **Lancer l’identification**, dans Attribution, démarre les lectures manquantes, en erreur ou anciennes ; aucun traitement ne démarre à l’import des copies, à l’ouverture de l’onglet ou au changement de liste. La file traite une copie à la fois et enregistre chaque résultat. **Arrêter la lecture** ou Échap interrompt le traitement en cours ; **Lancer l’identification** reprend les lectures restantes. Après une première lecture, **Relancer l’identification** permet de relire toute la sélection, même si les identités ont déjà été reconnues, notamment après un ajout ou un remplacement du CSV. Les attributions validées ou manuelles sont conservées dans les deux cas. Aucun bouton de lecture ou de relecture n’est affiché dans les lignes.
+4. Les correspondances suffisamment fiables sont **enregistrées automatiquement**, sans validation supplémentaire. Le rapprochement avec la liste est effectué localement : accents, ponctuation, ordre des noms et petites erreurs de transcription sont tolérés. Les attributions enregistrées avec une correspondance approchée ou un doublon restent **À vérifier**. Toute copie sans attribution enregistrée figure sous **Identité à indiquer**, y compris lorsqu’un nom est proposé mais que la correspondance est ambiguë ou la lecture incertaine. Un nom proposé n’est pas encore attribué ; le choisir l’enregistre. Un homonyme n’est pas choisi automatiquement.
+5. Le crayon **Modifier**, à droite du nom, remplace celui-ci par une recherche dans la liste locale, directement dans la ligne. Cliquer sur un étudiant l’attribue et l’enregistre immédiatement. Au maximum trois propositions sont affichées sous le champ ; précisez la recherche pour retrouver les autres étudiants. Les homonymes affichent leur numéro de ligne. Pour une saisie libre, indiquer **Prénom Nom** puis choisir **Utiliser « … »** ou appuyer sur Entrée ; Échap annule la modification. Les attributions ainsi choisies ou modifiées sont classées **Attribution manuelle** et restent prioritaires lors des relectures. Une identité partielle est possible. L’icône œil, à droite de **Modifier**, ouvre la copie.
+6. Filtrer par lot, nom ou par l’une des cinq catégories : **Correspondance exacte**, **À vérifier**, **Identité à indiquer**, **Validées**, **Attribution manuelle**. **Identité à indiquer** regroupe toutes les copies sans attribution enregistrée, comme les identités restant à attribuer dans les résultats et le CSV. Un champ de recherche est affiché directement à la place du nom, sans cliquer sur **Modifier** ; il est prérempli avec le nom proposé lorsqu’il existe, accompagné de la mention **Nom proposé, à confirmer**. Choisir une proposition ou saisir **Prénom Nom** puis appuyer sur Entrée enregistre l’attribution et la rend disponible dans les résultats et les exports. Échap efface la saisie et conserve le champ disponible. Les attributions existantes devenues périmées restent **À vérifier**. Une attribution manuelle reste dans sa propre catégorie, même si le nom saisi est absent de la liste. **Tous les états** réunit les cinq catégories. Les listes affichent jusqu’à **40 copies par page**, avec des boutons **Précédentes** et **Suivantes** identiques à ceux de la correction. La lecture porte sur toute la sélection filtrée, y compris les pages suivantes. Les numéros de copie, de lot et de page ainsi que la transcription brute ne sont plus affichés à côté du nom. La catégorie **Attribution manuelle** reste disponible dans le filtre, sans indication sous le nom.
+
+Dans le filtre **À vérifier**, un bouton **Valider** apparaît en bas de la dernière page. Il confirme toutes les attributions de la sélection courante (lot et recherche compris), y compris celles des pages précédentes, sans modifier les noms ni les rattachements aux étudiants. Elles rejoignent la catégorie **Validées**, avec une mention **Validée** sous le nom, et restent prioritaires lors des relectures. **Attribution manuelle** reste réservé aux attributions éditées par l’enseignant ; éditer une attribution validée la déplace dans cette catégorie. La distinction est conservée dans les sauvegardes JSON et leur restauration. Vérifier les lots, corriger les attributions périmées et résoudre les doublons avant de valider. Une modification de nom en cours doit être terminée ou annulée. Si la sauvegarde échoue, les validations restent en mémoire et **Réessayer la sauvegarde** permet de les enregistrer.
+
+Avec PaddleOCR, aucune donnée n’est envoyée : ni les modèles, ni les bibliothèques ne sont téléchargés pendant l’utilisation. Aucune erreur ne déclenche un basculement automatique vers GPT. La transcription brute est rapprochée de la liste CSV locale, indépendamment de l’ordre des noms. Sans liste, le texte reconnu est affiché à la place du nom ; **Modifier** permet de saisir l’identité dans l’ordre prénom puis nom. Les scores OCR servent à signaler une lecture incertaine ; ils ne sont pas une probabilité d’attribution correcte. Les écritures cursives difficiles restent à vérifier.
+
+Importer ou remplacer la liste ne lance pas l’identification. Cliquer sur **Relancer l’identification** pour relire les copies et rechercher les correspondances dans la nouvelle liste ; les anciennes correspondances devenues incompatibles restent à vérifier jusque-là. Les attributions validées ou manuelles restent conservées ; leur rattachement à la nouvelle liste n’est refait que pour un nom complet identique et unique. Retirer la liste conserve également les attributions validées ou manuelles et permet une relance sans liste. Les anciennes sauvegardes contenant des lectures GPT restent importables, avec leur provenance, sans réactiver la reconnaissance distante. Toute nouvelle lecture utilise PaddleOCR.
+
+Une modification des pages d’une copie, de l’orientation ou du recadrage d’identité classe ses anciennes données **À vérifier**. Vérifier le nouvel extrait puis relire l’identité ou modifier l’attribution manuelle. Une modification propre à une question ne périme pas l’identité, mais le lot doit être revérifié avant de nouvelles lectures. Réordonner des groupes de pages identiques conserve les identités avec les pages physiques correspondantes.
+
+Les erreurs de connexion, de clé, de quota ou de délai arrêtent la file ; les résultats terminés sont conservés. Une réponse mal formée est signalée sur la copie et n’empêche pas la lecture des suivantes. Les correspondances reconnues et les modifications manuelles sont sauvegardées au fur et à mesure.
+
+## Corriger question par question
+
+1. Dans **Copies**, vérifier le découpage et les zones puis **Valider le lot**. Dans **Configuration**, compléter l’énoncé, la réponse attendue, les points et le barème de chaque question à corriger.
+2. Ouvrir **Correction**, choisir une question et consulter son énoncé, sa réponse attendue et son barème. Filtrer éventuellement par lot, note obtenue, état ou étudiant. Par défaut, **Toutes les notes** sont affichées, de la plus basse à la plus haute, avec les copies sans note actuelle à la fin. Les égalités conservent l’ordre des copies. Le filtre **Note obtenue** propose les notes retenues pour la question (y compris zéro) et **Sans note actuelle** ; il porte sur toute la liste avant pagination. Changer de question rétablit **Toutes les notes**. L’identité peut être attribuée plus tard : la notation ne dépend pas du nom.
+3. Cliquer sur **Corriger N copies** pour traiter la question choisie. Pour enchaîner toutes les questions, choisir **Toutes les questions restantes** dans le même menu puis cliquer sur **Corriger N réponses**. Seules les réponses encore à corriger sont traitées, avec l’énoncé, la réponse attendue et le barème propres à chaque question ; les questions incomplètes sont signalées et écartées. La correction porte sur toute la sélection filtrée, y compris les pages suivantes (20 réponses affichées par page). Jusqu’à **5 réponses sont envoyées simultanément** par défaut ; le nombre est réglable de 1 à 10 dans **Réglages GPT → Corrections simultanées**. Chaque résultat est associé à sa réponse et enregistré dès son arrivée, même si les appels se terminent dans un autre ordre. Un nouvel appel démarre dès qu’une place se libère. **Arrêter la correction** ou Échap annule tous les appels en cours et empêche les nouveaux envois. Relancer reprend les corrections manquantes ou en erreur, en conservant les résultats déjà obtenus et les notes manuelles.
+4. Les notes GPT sont enregistrées automatiquement. Relire la note et le commentaire à côté de l’extrait. Sur la **dernière page**, cliquer sur **Valider** pour confirmer toutes les réponses de la sélection filtrée, y compris les pages précédentes. Le filtre **Validées** regroupe les notes GPT acceptées et les notes manuelles actuelles. Dès que l’enseignant enregistre une modification de note ou de justification, la réponse est considérée comme validée, apparaît dans **Validées** et quitte **À valider**, sans devoir cliquer sur **Valider**. Elle figure aussi dans **Notes manuelles**, réservé aux notes ou justifications modifiées par l’enseignant. Le filtre **À valider** regroupe les réponses disposant d’une note actuelle mais pas encore validées. Après validation, elles quittent cette liste et apparaissent dans **Validées**. Une coche à côté de la note indique une correction confirmée. Les notes et justifications modifiées manuellement sont conservées. La validation ne fait aucun appel GPT ; elle confirme les résultats actuels et prend en compte les signalements relus par l’enseignant. Elle est disponible lorsque toutes les réponses sélectionnées disposent d’une note actuelle et que leurs lots sont vérifiés. Les réponses manquantes ou périmées doivent être corrigées auparavant. Les cartes s’ajustent à la hauteur de leur contenu.
+5. Le crayon **Modifier**, souligné à droite de la note, permet de cocher les critères parfaitement validés et de modifier la justification, même sans clé ni connexion. À l’ouverture, le champ **Justification** est prérempli avec la **réponse attendue** de la question. L’enseignant peut adapter ce texte ; sa version est enregistrée avec la note. Les réponses attendues longues sont prises en charge, jusqu’à 30 000 caractères. Chaque critère coché rapporte toute sa pondération ; les autres rapportent zéro. La note est calculée automatiquement et ne peut pas être saisie librement. Les choix sont conservés avec la correction et restent modifiables. Annuler laisse la correction existante inchangée. La décision de l’enseignant peut différer de celle de GPT.
+6. À droite de **Modifier**, l’icône d’agrandissement ouvre une fenêtre cadrée sur la zone de la question. Le bouton **−** révèle progressivement les alentours, jusqu’à afficher toute la page correspondante de la copie ; le bouton **+** rapproche la réponse et permet de l’agrandir davantage. L’orientation, le redressement et les ajustements de la copie sont respectés. Cet affichage ne modifie ni les zones ni les notes. L’icône œil ouvre directement la page et la zone de cette question dans **Copies**.
+7. **Recorriger la sélection** relance la question sur les copies filtrées après confirmation. Les derniers résultats GPT sont remplacés, mais les décisions manuelles restent retenues. Lorsqu’une décision manuelle existe, **Utiliser cette correction GPT** permet de la remplacer par le résultat GPT, dont la note et la justification sont présentées dans la confirmation. Ce bouton n’est pas proposé pour une correction GPT déjà retenue par défaut.
+
+Le modèle utilisé est celui des **questions** dans **Réglages GPT**. Chaque requête contient uniquement le PNG de la réponse après ajustement, l’énoncé, la réponse attendue, les points et les critères de cette question. Les noms, la liste des étudiants, les noms de fichiers, les autres questions et le PDF complet ne sont pas ajoutés à la requête. Le contenu manuscrit est traité comme une donnée à évaluer, et non comme une instruction. Les sorties suivent un [schéma JSON structuré](https://developers.openai.com/api/docs/guides/structured-outputs) ; l’application vérifie aussi que chaque critère reçoit exactement zéro ou la totalité de sa pondération, la présence de tous les critères et l’égalité entre leur somme et la note. Les points partiels sont refusés même si le total respecte le maximum de la question. Un résultat incohérent est refusé pour cette copie, sans bloquer les suivantes.
+
+Une modification de l’énoncé, de la réponse attendue ou du barème signale les notes de cette question **À revoir**. Un changement de recadrage concerne les résultats dont l’extrait a changé ; modifier les pages d’une copie nécessite de revoir ses notes. Les anciennes notes restent affichées pour comparaison. Une décision manuelle antérieure doit être confirmée ou modifiée pour le nouveau contexte ; un nouvel appel GPT seul ne la remplace pas. Modifier une autre question ou l’identité d’un étudiant ne périme pas ces notes. Les réglages de modèle peuvent être changés pour une nouvelle correction, sans effacer les résultats existants.
+
+Les erreurs de connexion, de clé, de quota ou de délai arrêtent les nouveaux envois ; les appels déjà partis peuvent terminer et leurs résultats sont conservés. Chaque appel dispose de son propre délai maximal. En cas de limite de débit, diminuer **Corrections simultanées** puis relancer pour reprendre les réponses manquantes. Les notes, justifications, détails GPT et décisions de l’enseignant sont sauvegardés localement et inclus dans les exports JSON de l’examen ou du lot. L’onglet **Résultats et exports** permet d’exporter les notes en CSV.
+
+Les corrections réalisées avant l’introduction du tout ou rien sont conservées et marquées **À revoir**, y compris les anciennes décisions manuelles sans détail par critère. Elles ne sont ni arrondies ni transformées automatiquement. Relancer la correction GPT ou revoir les critères manuellement pour appliquer la nouvelle règle. Les anciennes sauvegardes restent importables et exportables.
+
+## Propositions GPT
+
+Ouvrir **Réglages GPT** pour renseigner une clé, le modèle des questions et le **Niveau de raisonnement pour la correction**. La clé peut aussi être chargée depuis `config.local.js`, conservé au même emplacement.
+
+Le réglage **Corrections simultanées** accepte un entier de 1 à 10, avec **5 par défaut**. Il peut aussi être initialisé par `gradingConcurrency: 5` dans `config.local.js`. Une valeur invalide est ignorée. Le choix enregistré dans l’interface est conservé dans ce navigateur et prend priorité sur le fichier après rechargement. La valeur 1 permet de traiter les réponses une par une. Ce réglage concerne uniquement la correction des réponses, y compris **Toutes les questions restantes** et **Recorriger la sélection**.
+
+Le niveau de raisonnement de la correction est `low` par défaut. Il peut être choisi dans l’interface ou défini par `gradingReasoningEffort` dans `config.local.js` :
+
+```js
+  gradingReasoningEffort: 'high',
+```
+
+Les choix proposés sont `none`, `minimal`, `low`, `medium`, `high`, `xhigh` et `max` ; les [niveaux acceptés dépendent du modèle](https://developers.openai.com/api/docs/guides/reasoning). Un niveau plus élevé peut augmenter la durée et le coût des corrections. Le choix enregistré dans l’interface est conservé dans ce navigateur et prend priorité sur `config.local.js` après rechargement. Sans choix enregistré, le fichier fournit la valeur initiale ; une valeur invalide est ignorée et le défaut `low` est utilisé. Ce réglage s’applique aux prochains appels de correction des réponses des étudiants ; les notes existantes sont conservées. Les propositions de réponse attendue et de barème gardent leur réglage de raisonnement actuel.
+
+- **Proposer avec GPT**, à côté de la réponse attendue, utilise l'énoncé, les points et l’image PNG de la zone sélectionnée sur la feuille réponse. Une zone doit être définie. La réponse générée est automatiquement validée et insérée dans le champ **Réponse attendue**, puis sauvegardée ; elle reste directement modifiable.
+- **Proposer avec GPT**, à côté du barème, utilise l'énoncé, la réponse attendue et les points.
+- Le barème proposé est affiché pour relecture. **Utiliser cette proposition** remplace les critères ; **Ignorer** conserve les valeurs existantes.
+- Toute modification du contexte invalide une proposition de barème qui n'a pas encore été appliquée.
+- Les critères générés sont demandés comme des éléments distincts, notés chacun en tout ou rien, sans palier de points partiels.
+- Un barème généré dont la somme ne correspond pas au total demandé est refusé.
+
+Le modèle de questions est [gpt-5.4](https://developers.openai.com/api/docs/models/gpt-5.4) par défaut. Les réglages permettent de changer ce modèle sans modifier le code. Il doit accepter les images et les sorties JSON structurées de l’API Responses. L’attribution des identités utilise PaddleOCR local et ne dépend pas de ces réglages.
+
+Le PDF complet, la zone d’identité, les noms de fichiers et les autres questions ne sont pas ajoutés à ces appels de préparation ; seul le recadrage de la question accompagne la génération de sa réponse attendue. Aucun appel n'est déclenché par l'ouverture, la saisie manuelle ou la sauvegarde. Les requêtes utilisent l'API Responses et `store: false` ; ce réglage ne garantit pas une rétention nulle chez OpenAI. Voir la [politique de conservation API](https://developers.openai.com/api/docs/guides/your-data).
+
+## Résultats et export CSV
+
+1. Ouvrir **Résultats et exports** pour consulter une ligne par copie : identité attribuée, notes de chaque question, total et état de complétude. Les notes GPT sont retenues automatiquement ; les décisions manuelles restent prioritaires. Les signalements du LLM restent visibles sans bloquer une note actuelle.
+2. Une copie est **complète** lorsque son identité est attribuée, son lot vérifié et toutes ses questions corrigées dans le contexte actuel. Le total est calculé dès que le lot est vérifié et toutes ses notes actuelles disponibles, même si l’identité reste à attribuer. Une note absente ou périmée n’est jamais remplacée par zéro : sa cellule et le total incomplet restent vides dans l’export.
+3. Cliquer sur un étudiant pour retrouver son attribution ; cliquer sur une note pour ouvrir la bonne question et la bonne copie dans **Correction**. Revenir aux résultats prend en compte les modifications.
+4. Filtrer éventuellement par lot, état ou nom, puis **Exporter N copies en CSV**. Toute la sélection est exportée, y compris les pages suivantes du tableau. Par défaut, tous les lots et toutes les copies sont inclus. Une copie incomplète est exportée avec ses colonnes d’état ; elle n’est pas omise.
+
+Le CSV contient : le lot et le numéro de copie ; le nom et le prénom attribués ; le nom et le prénom détectés dans la dernière lecture actuelle ; l’état de l’identité ; la note totale et le total possible ; pour chaque question, la note retenue, sa justification et son état ; les points à compléter et les signalements. Les noms et prénoms attribués sont toujours conservés dans le CSV, même si un changement de cadrage ou de liste d’étudiants rend l’attribution **À revoir**. Cet état reste signalé dans les colonnes d’identité et de complétude. En l’absence d’attribution enregistrée, les colonnes Nom et Prénom restent vides ; les noms détectés restent consultables séparément. Les anciennes notes et les anciennes justifications sont conservées dans la sauvegarde JSON, et ne sont pas exportées comme résultats actuels.
+
+Format : UTF-8 avec BOM pour les accents, séparateur point-virgule, fins de ligne CRLF et décimales avec virgule. Les guillemets, points-virgules et commentaires multilignes sont conservés. Les textes pouvant être interprétés comme des formules de tableur sont préfixés par une apostrophe. Le CSV contient les résultats ; la sauvegarde JSON est nécessaire pour restaurer les PDF, les zones et l’historique des corrections.
+
+## Export PDF annoté
+
+Dans **Résultats et exports**, la section **PDF annoté** permet de choisir **Tous les lots** ou un seul lot, puis **Exporter le PDF annoté**. Cette sélection est indépendante des filtres du tableau CSV. Tous les lots sont réunis dans un seul fichier, dans l’ordre de leur importation, en conservant l’ordre des pages de chaque PDF source.
+
+Chaque page originale est conservée à sa taille et complétée par une colonne à droite : nom attribué, numéro de copie, total actuel et, pour les questions de cette page, note, critères du barème avec leurs points et commentaire éventuel. Le libellé est **Note**, sans mention de son origine manuelle ou GPT et sans autre proposition de note. Les critères restent notés en tout ou rien. Une question ayant obtenu la note maximale n’affiche aucun commentaire, quelle que soit son origine. Sinon, seul le commentaire actuel retenu par l’enseignant est affiché lorsqu’il existe ; à défaut, le commentaire LLM actuel est affiché. Le libellé du commentaire est toujours **Commentaire**, sans indication de son origine. Les signalements GPT accompagnent uniquement un commentaire LLM affiché. L’en-tête ne contient ni le titre de l’examen, ni le nom du lot, ni le nombre de pages. Le nom et le total sont répétés sur les pages de la copie ; la pagination reste en pied de colonne. Une question sans page disponible est signalée sur la première page de sa copie.
+
+Le fichier comporte **exactement autant de pages que le PDF source** (ou la somme des pages des lots sélectionnés). Les pages ignorées ou non attribuées lors du découpage sont conservées et signalées. Les pages sont élargies ; des annotations longues peuvent aussi les allonger vers le bas pour conserver une police lisible, sans réduire la copie, couper le texte ou ajouter de page. Les textes excédant les dimensions maximales prises en charge sont refusés explicitement. Les caractères usuels français, grecs et mathématiques sont intégrés dans la police ; un caractère non pris en charge est signalé avant tout téléchargement.
+
+Le fond de chaque bloc de question, commentaire compris, suit la note actuelle retenue : **vert** pour la note maximale, **orange** pour une note intermédiaire et **rouge** pour zéro. Le texte de la note utilise une teinte foncée de la même couleur pour rester lisible sur ce fond. Une question sans note actuelle conserve un fond neutre et un texte de note gris.
+
+Une identité non attribuée ou périmée est signalée. Une note absente ou à revoir n’est pas transformée en zéro ; aucun ancien commentaire n’est présenté comme actuel. Le total reste incomplet lorsque toutes les notes actuelles ne sont pas disponibles ou que le lot reste à vérifier. Les signalements GPT ne nécessitent aucune validation supplémentaire.
+
+L’export s’exécute entièrement dans le navigateur, sans appel GPT ni connexion, et ne modifie aucun PDF source. Une progression et **Annuler l’export PDF** sont disponibles. L’empreinte des sources est contrôlée avant l’assemblage ; un PDF manquant ou altéré empêche l’export. Le fichier est limité à 512 Mo ; exporter les lots séparément au-delà. Le PDF annoté sert à consulter ou partager les copies corrigées ; conserver aussi la sauvegarde JSON pour restaurer l’examen dans l’application.
+
+## Conservation et sauvegardes
+
+Chaque examen est indépendant. IndexedDB conserve ses métadonnées et ses PDF dans deux espaces séparés : saisir un énoncé ne réécrit pas les octets du PDF. La clé API n'est conservée ni dans la base ni dans les exports ; une clé saisie dans l'interface reste uniquement en mémoire. Les noms de modèles sont sauvegardés séparément.
+
+Attendre **Enregistré** avant de fermer. **Sauvegarder maintenant**, en bas de l’examen, termine les sauvegardes et réessaie les écritures échouées, y compris les PDF restés en mémoire. Revenir au même fichier `index.html`, dans le même navigateur et le même profil, restaure les examens et le dernier examen ouvert. Si des données ne sont pas enregistrées ou si une correction est en cours, l’application demande au navigateur de prévenir avant une fermeture ou un rechargement.
+
+**Exporter la sauvegarde (JSON)** ou **Sauvegarde complète (JSON)** sauvegarde le gabarit, tous les PDF des lots, les zones, les groupes, leurs ajustements, la liste d’étudiants, les attributions, les notes et les justifications dans un JSON. Cette sauvegarde complète porte toujours sur tout l’examen, même si les résultats sont filtrés. **Exporter ce lot**, dans Copies, sauvegarde un seul lot avec le gabarit et la configuration nécessaires pour le restaurer comme examen indépendant. Les sauvegardes sont limitées à 512 Mo ; exporter les lots séparément au-delà. Chaque PDF importé reste limité à 80 Mo. **Importer une sauvegarde**, depuis Mes examens, crée un nouvel examen indépendant sans écraser un examen existant. Les identifiants des examens, questions, lots et copies sont renouvelés à l’import. Les ajustements et les notes des questions, ainsi que les rattachements des copies aux étudiants, sont remappés vers leurs nouveaux identifiants. Le format reste la version 3 ; les sauvegardes de la version 2 et du prototype restent importables.
+
+Dans **Résultats et exports**, **Vérifier la sauvegarde locale** relit les données depuis IndexedDB, compare les métadonnées aux données en mémoire, contrôle l’empreinte SHA-256 et le nombre de pages des PDF enregistrés. Cette vérification est locale et peut être annulée. Elle vérifie la conservation des données ; elle ne remplace pas la relecture pédagogique des corrections. Si un PDF enregistré est absent ou différent, restaurer une sauvegarde JSON antérieure comme nouvel examen. L’export JSON contrôle les empreintes des PDF des lots et refuse un fichier endommagé ; les notes restent exportables en CSV. En mode mémoire, la vérification signale que l’enregistrement local n’est pas disponible.
+
+Si IndexedDB est refusé ou si une écriture de lot échoue (par exemple faute d’espace), l’application l’indique et conserve les données en mémoire : exporter chaque examen avant de fermer. Une nouvelle sauvegarde de lot réessaie aussi de conserver son PDF source si une première écriture a échoué. Exporter également avant de déplacer le dossier, d'effacer les données du navigateur ou de changer de profil. Éviter la navigation privée pour conserver les examens.
+
+La suppression d’un examen, d’un lot ou d’une question demande confirmation. Supprimer un examen supprime aussi les PDF de ses lots. Les autres examens restent indépendants. Une sauvegarde JSON permet de retrouver un examen supprimé.
+
+## Reprise de l'étape 1
+
+Au premier démarrage, la session du prototype est reprise, si elle existe, dans **Examen du prototype** : son PDF est conservé et ses cadres deviennent des questions à configurer. Aucun cadre n'est supposé être une zone d'identité : celle-ci reste à définir.
+
+La sauvegarde d'origine n'est pas modifiée. Les exports JSON de l'étape 1 sont aussi importables depuis Mes examens. Le prototype demeure accessible dans **prototype.html** et via le lien de la barre latérale ; son mode d'emploi initial est conservé dans **PROTOTYPE.md**.
+
+## Vérifications
+
+Tests navigateur dans Chrome, en ouverture directe `file://`, avec des profils temporaires distincts du profil personnel :
+
+- création, renommage et indépendance de plusieurs examens ;
+- duplication de la configuration seule depuis les cartes, sans copies, liste étudiante, attributions ou corrections ;
+- export JSON complet depuis les cartes et suppression confirmée, annulée ou échouée sans perte des autres examens ;
+- plusieurs zones sur une page et zones sur plusieurs pages ;
+- configuration des questions et validation des points, y compris décimaux ;
+- réponses attendues GPT simulées avec transmission du recadrage exact et insertion automatique, barèmes soumis à validation, erreurs, annulation et délai ;
+- fermeture complète et relance du navigateur, sauvegarde/export/import et absence de clé dans les données ;
+- remplacement de PDF, suppressions confirmées, fichiers invalides et fonctionnement hors connexion ;
+- migration du prototype sans perte ni doublon et fonctionnement en mémoire si IndexedDB est indisponible ;
+- affichage sur ordinateur et écran de 390 pixels ;
+- imports successifs, découpages incomplets, doublons et pages ignorées ;
+- ajustements isolés par page et comparaison des recadrages pixel par pixel ;
+- export/restauration de tous les lots, remappage des cadres et suppression des sources associées ;
+- migration depuis la base de l’étape 2 et gestion d’une écriture de lot refusée ;
+- CSV avec et sans en-tête, accents, encodages, homonymes et doublons ;
+- reconnaissance simulée des identités, validation, modification et suivi après changement du recadrage ;
+- identification uniquement sur clic, relance après un CSV ajouté ou remplacé, conservation des attributions manuelles et reprise après un échec de relecture ;
+- lot non validé : nombre réel de copies en attente, explication du blocage et accès à la validation ; cas de 51 copies sans questions ni liste d’étudiants ;
+- comparaison du PNG affiché et envoyé, reprise des lectures après arrêt, quota ou délai dépassé ;
+- correction indépendante des questions, notation tout ou rien par critère et refus des points partiels ;
+- corrections simultanées : limite de concurrence, arrivée des résultats dans le désordre, sauvegarde sur plusieurs questions et lots, arrêt de tous les appels et reprise après quota ou délai ;
+- niveau de raisonnement de correction : défaut, configuration locale, annulation, priorité du choix enregistré après fermeture et rechargement, affichage mobile et valeur transmise à l’API ;
+- prise en compte immédiate des corrections GPT, filtre par note et tri croissant avant pagination ;
+- correction manuelle par cases à cocher, justification préremplie avec la réponse attendue et modifiable, total calculé et ancienne notation conservée comme résultat à revoir ;
+- erreurs de notation, interruption/reprise et conservation des notes dans les sauvegardes ;
+- résultats et CSV sur 28 copies et deux lots : totaux, notes manuelles, notes périmées, accents et commentaires multilignes ;
+- restauration JSON avec CSV identique, vérification des PDF enregistrés, détection d’un PDF altéré et protection avant fermeture en cas d’écriture échouée.
+- export PDF d’un lot ou de tous les lots, annotations associées aux bonnes pages, conservation des originaux et des pages ignorées, cas de notes manuelles ou périmées, barèmes longs, rotations et annulation.
+
+Les tests utilisent une configuration fictive, même si `config.local.js` contient une clé. Les appels GPT sont simulés pour éviter tout envoi de copie et tout appel facturé. Les comptes rendus sont dans `tests/artifacts/exams-verification.json` et `tests/artifacts/batches-verification.json`. Les tests des lots bloquent et comptent tous les accès HTTP ; aucun n’est attendu. Le compte rendu `tests/artifacts/alignment-verification.json` vérifie aussi le défaut de cadrage sur les quatre zones d’identité d’exemple, une transformation synthétique connue, les refus de correspondance incertaine et la conservation des retouches. Il vérifie également les repères imprimés au milieu et en bas de la page, le cas d’une identité déjà retouchée qui bloquait auparavant le recalage de Q4, et l’accord entre cadre et recadrage après défilement et zoom. Des comparatifs sont disponibles dans `tests/artifacts/alignment-comparison.png` et `tests/artifacts/alignment-bottom-comparison.png`. Le compte rendu `tests/artifacts/identities-verification.json` couvre l’attribution avec une lecture PaddleOCR réelle puis des résultats locaux simulés, sans aucun accès HTTP ; le test `tests/paddle.cjs` vérifie séparément le moteur embarqué, sa reprise après arrêt et le rapprochement avec une liste. Le compte rendu `tests/artifacts/grading-verification.json` couvre la correction par question avec des réponses simulées, sans évaluer la qualité pédagogique réelle du modèle. Le compte rendu `tests/artifacts/results-verification.json` couvre les exports CSV, la fermeture complète du navigateur, la restauration, les écritures échouées et la vérification de la sauvegarde locale, sans accès HTTP. Les tests du prototype sont conservés dans `tests/prototype.cjs`.
+
+Pour relancer les tests avec Node.js, Playwright et Chrome installés :
+
+`tests/artifacts/paddle-verification.json` couvre l’inférence réelle depuis `file://`,
+le rapprochement local, les lectures incertaines, l’arrêt du Worker et sa reprise,
+avec tous les accès HTTP(S) bloqués. Le test d’attribution lit aussi un extrait
+manuscrit d’exemple sans clé API et vérifie l’absence de repli GPT sur erreur.
+Ces contrôles de fonctionnement ne mesurent pas la précision sur une classe entière.
+
+```sh
+node tests/exams.cjs
+node tests/exam-duplication.cjs
+node tests/batches.cjs
+node tests/identities.cjs
+node tests/identity-validation.cjs
+node tests/paddle.cjs
+node tests/grading.cjs
+node tests/grading-concurrency.cjs
+node tests/results.cjs
+node tests/pdf-export.cjs
+node tests/alignment.cjs
+node tests/prototype.cjs
+# Si Playwright n'est pas installé dans ce dossier :
+PLAYWRIGHT_MODULE=/chemin/vers/playwright node tests/exams.cjs
+```
+
+## Organisation
+
+```text
+index.html                 Liste et éditeur des examens
+styles.css                 Styles de l'éditeur (base locale : prototype.css)
+app.js                     Examens, questions, zones et interactions
+exam-store.js              IndexedDB, PDF séparés, lots et lecture du prototype
+exam-api.js                Génération GPT et validation des propositions
+batches-core.js            Découpage, géométrie et validation des lots
+page-alignment.js          Recalage local des repères imprimés du gabarit
+batches.js                 Import, vérification, prévisualisation et ajustements
+identity-core.js           CSV, rapprochement local et suivi des identités
+identity-ocr.js            Reconnaissance PaddleOCR locale, sans réseau ni clé
+identities.js              Reconnaissance locale et attribution manuelle
+grading-core.js            Contexte, suivi des notes et validation des scores
+grading-api.js             Correction GPT du seul extrait et contexte de question
+grading.js                 Correction par question et révision des notes
+results-core.js            Totaux, complétude et sérialisation CSV locale
+results.js                 Tableau des résultats, filtres et exports
+pdf-export.js              PDF originaux avec colonne de notes et barèmes locale
+config.local.js            Configuration locale personnelle (clé, modèle, raisonnement)
+config.example.js          Modèle de configuration sans clé à versionner
+vendor/                    Moteurs PDF, polices locales et licences
+prototype.html/js/css      Prototype de l'étape 1, conservé
+exemple/                   Fichiers fournis
+```
+
+PDF.js est toujours chargé en scripts classiques avec son moteur sur le thread principal, sans Worker distant ni CDN. Voir `vendor/README.md` pour sa licence et les limites des formats PDF validés. Chrome est le navigateur testé ; les autres navigateurs restent à vérifier.
