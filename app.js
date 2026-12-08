@@ -157,6 +157,7 @@
   }
   function renderLibrary() {
     $('libraryEmpty').hidden = exams.length > 0;
+    $('examGrid').hidden = exams.length === 0;
     const createCard = $('createExamCard');
     $('examGrid').replaceChildren(createCard);
     for (const exam of [...exams].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {

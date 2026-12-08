@@ -31,15 +31,27 @@
   function resultState(record, ctx) {
     // Both origins use the historical `manual` storage slot. Only an actual
     // teacher edit is a manual grade; accepting GPT is a validated grade.
-    let confirmedCurrent = !!(record?.manual && !ctx.error && record.manual.sourceKey === ctx.sourceKey && record.manual.maxPoints === ctx.question?.maxPoints);
-    if (confirmedCurrent) { try { if (Math.abs(criterionResult(record.manual.criteria, ctx.question).score - record.manual.score) > EPS) confirmedCurrent = false; } catch { confirmedCurrent = false; } }
-    const manualCurrent = confirmedCurrent && record.manual.by === 'manual';
-    const validatedCurrent = confirmedCurrent && record.manual.by === 'accepted-auto';
+    // A rubric change invalidates GPT, but preserves the teacher's evaluation
+    // of the same answer. Changes to the actual answer/crop still need review.
+    const manualCurrent = !!(record?.manual?.by === 'manual' && !ctx.error && sameAnswer(record.manual.sourceKey, ctx.sourceKey));
     let autoCurrent = !!(record?.automatic && !ctx.error && record.automatic.sourceKey === ctx.sourceKey && record.automatic.maxPoints === ctx.question?.maxPoints);
     if (autoCurrent) { try { validateResult(record.automatic, ctx.question); } catch { autoCurrent = false; } }
-    const stale = !confirmedCurrent && !!(record?.manual || (record?.automatic && !autoCurrent));
-    const result = confirmedCurrent ? record.manual : !record?.manual && autoCurrent ? record.automatic : null;
+    let validatedCurrent = !!(record?.manual?.by === 'accepted-auto' && !ctx.error && record.manual.sourceKey === ctx.sourceKey && record.manual.maxPoints === ctx.question?.maxPoints);
+    if (validatedCurrent) { try { if (Math.abs(criterionResult(record.manual.criteria, ctx.question).score - record.manual.score) > EPS) validatedCurrent = false; } catch { validatedCurrent = false; } }
+    // Also recover saved reruns made before obsolete validations were cleared.
+    if (validatedCurrent && autoCurrent && (record.automatic.at > record.manual.at || record.automatic.score !== record.manual.score || record.automatic.comment !== record.manual.comment || JSON.stringify(record.automatic.criteria) !== JSON.stringify(record.manual.criteria))) validatedCurrent = false;
+    const confirmedCurrent = manualCurrent || validatedCurrent;
+    const stale = !confirmedCurrent && !autoCurrent && !!(record?.manual || record?.automatic);
+    const result = confirmedCurrent ? record.manual : autoCurrent ? record.automatic : null;
     return { manualCurrent, validatedCurrent, confirmedCurrent, autoCurrent, stale, result, needsReview: stale || !!(result && !confirmedCurrent && record.automatic.needsReview) };
+  }
+  function sameAnswer(previous, current) {
+    if (typeof previous !== 'string' || typeof current !== 'string') return false;
+    if (previous === current) return true;
+    try {
+      const before = JSON.parse(previous), after = JSON.parse(current);
+      return Array.isArray(before) && Array.isArray(after) && before.length === 8 && after.length === 8 && before[0] === 'grading-v1' && JSON.stringify(before.slice(0, -1)) === JSON.stringify(after.slice(0, -1));
+    } catch { return false; }
   }
   function criterionResult(value, q) {
     if (!Array.isArray(value) || value.length !== q.criteria.length) throw new Error('Le détail reçu ne contient pas tous les critères du barème.');

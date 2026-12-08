@@ -61,7 +61,11 @@ async function manualQuestion(n, question, checked) {
 }
 async function main() {
   temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'copies-results-')); await fs.mkdir(output, { recursive: true }); await launch(path.join(temporary, 'profile')); report.browser = context.browser().version();
-  const template = await fs.readFile(path.join(root, 'exemple', 'exemple_feuille_reponse.pdf')), scans = await fs.readFile(path.join(root, 'exemple', 'exemple_copies.pdf')), extra = syntheticPDF(48);
+  async function samplePDF(name, count) {
+    try { return await fs.readFile(path.join(root, 'exemple', name)); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; return syntheticPDF(count); }
+  }
+  const template = await samplePDF('exemple_feuille_reponse.pdf', 2), scans = await samplePDF('exemple_copies.pdf', 8), extra = syntheticPDF(48);
   const exam = { version: 2, id: 'exam', title: 'Thermodynamique — Résultats', template: { name: 'gabarit.pdf', pageCount: 2 }, nameRegion: { page: 1, x: .25, y: .12, w: .4, h: .04 }, roster: [
     { id: 's1', firstName: 'Zoé', lastName: 'Le; "Roux"', line: 2 }, { id: 's2', firstName: 'Alice', lastName: '=HYPERLINK("test")', line: 3 }, { id: 's4', firstName: 'Noé', lastName: 'Martin', line: 4 }
   ], questions: [

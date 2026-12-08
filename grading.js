@@ -134,7 +134,8 @@
       this.page = Math.min(this.page, Math.max(0, Math.ceil(this.filtered.length / 20) - 1)); this.render();
     }
     eligible(i) { return i.ready && !i.ctx.error; }
-    needsGrading(i) { return this.eligible(i) && !i.confirmedCurrent && !i.autoCurrent; }
+    canCorrect(i) { return this.eligible(i) && i.copy.grades?.[i.question.id]?.manual?.by !== 'manual'; }
+    needsGrading(i) { return this.canCorrect(i) && !i.confirmedCurrent && !i.autoCurrent; }
     sync() {
       const busy = this.busy || this.externalBusy;
       for (const n of document.querySelectorAll('#gradingView button,#gradingView input,#gradingView select,#gradingView textarea')) n.disabled = busy;
@@ -144,8 +145,8 @@
       $('cancelGrading').hidden = !this.running; $('cancelGrading').disabled = !this.running || this.stopRequested;
       const remaining = this.filtered.filter(i => this.needsGrading(i)).length;
       $('runGrading').textContent = `Corriger ${remaining} ${this.allQuestions() ? 'réponse(s)' : 'copie(s)'}`; $('runGrading').disabled = busy || !remaining;
-      $('rerunGrading').hidden = !this.filtered.some(i => i.record?.automatic);
-      $('rerunGrading').disabled = busy || !this.filtered.some(i => this.eligible(i));
+      $('rerunGrading').hidden = !this.filtered.some(i => i.record?.automatic && this.canCorrect(i));
+      $('rerunGrading').disabled = busy || !this.filtered.some(i => this.canCorrect(i));
       $('gradingQuestion').disabled = busy || !this.exam?.questions.length;
       $('gradingPrevious').disabled = busy || this.page === 0; $('gradingNext').disabled = busy || (this.page + 1) * 20 >= this.filtered.length;
       const lastPage = this.filtered.length > 0 && (this.page + 1) * 20 >= this.filtered.length;
@@ -159,7 +160,7 @@
         const item = this.rowItem(row); if (!item) continue;
         for (const button of row.querySelectorAll('[data-grade-action]')) {
           const action = button.dataset.gradeAction;
-          button.disabled = busy || (action !== 'view' && row.dataset.loaded !== 'true') || (['edit', 'correct', 'use-auto'].includes(action) && !this.eligible(item)) || (action === 'use-auto' && !item.autoCurrent);
+          button.disabled = busy || (action !== 'view' && row.dataset.loaded !== 'true') || (['edit', 'correct', 'use-auto'].includes(action) && !this.eligible(item)) || (action === 'correct' && !this.canCorrect(item)) || (action === 'use-auto' && !item.autoCurrent);
         }
       }
     }
@@ -171,7 +172,6 @@
       if (!pageItems.length) $('gradingRows').append(el('div', 'identity-empty', this.list.length ? 'Aucune copie ne correspond à ces filtres.' : 'Importez puis validez un lot dans Copies pour commencer.'));
       for (const item of pageItems) {
         const { copy, ctx, record, question: q } = item, row = el('article', 'grading-row'); row.dataset.copyId = copy.id; row.dataset.copyNumber = item.number; row.dataset.questionId = q?.id || '';
-        const acceptedAutomatic = item.validatedCurrent && item.autoCurrent && record.manual.score === record.automatic.score && record.manual.comment === record.automatic.comment && JSON.stringify(record.manual.criteria) === JSON.stringify(record.automatic.criteria);
         const crop = el('div', 'grading-crop'), image = el('img'); image.alt = `Réponse à ${q?.title || 'la question'} · copie ${item.number}`;
         crop.append(image, el('p', 'grading-meta crop-loading', ctx.error || 'Chargement de l’extrait…'));
         const content = el('div', 'grading-content');
@@ -185,9 +185,12 @@
             const validated = el('span', 'grade-validated', '✓'); validated.setAttribute('role', 'img'); validated.setAttribute('aria-label', 'Corrigée'); validated.title = 'Correction validée'; score.append(validated);
           }
           content.append(el('p', 'grade-comment', item.result.comment));
-          if (item.manualCurrent) {
+          if (item.manualCurrent && record.manual.criteria) {
             const details = el('details', 'grade-detail'), list = el('ul'); details.append(el('summary', '', 'Critères retenus par l’enseignant'));
-            for (const c of record.manual.criteria) list.append(el('li', '', `${q.criteria[c.number - 1].description} : ${fmt(c.points)} / ${fmt(q.criteria[c.number - 1].points)}`));
+            for (const c of record.manual.criteria) {
+              const criterion = q.criteria[c.number - 1];
+              list.append(el('li', '', `${criterion?.description || `Critère ${c.number}`} : ${fmt(c.points)}${criterion && c.points <= criterion.points ? ` / ${fmt(criterion.points)}` : ' point(s)'}`));
+            }
             details.append(list); content.append(details);
           }
         } else if (item.stale) {
@@ -207,8 +210,8 @@
         if (item.error) content.append(el('p', 'grading-warning', `Dernière tentative : ${item.error}`));
         const actions = el('div', 'grade-actions');
         const definitions = [];
-        if (!record?.automatic) definitions.push(['correct', 'Corriger avec GPT', 'button primary']);
-        if (item.autoCurrent && record.manual && !acceptedAutomatic) definitions.push(['use-auto', 'Utiliser cette correction GPT', 'button secondary']);
+        if (!record?.automatic && this.canCorrect(item)) definitions.push(['correct', 'Corriger avec GPT', 'button primary']);
+        if (item.autoCurrent && record.manual?.by === 'manual') definitions.push(['use-auto', 'Utiliser cette correction GPT', 'button secondary']);
         for (const [action, label, cls] of definitions) {
           const button = el('button', cls, label); button.type = 'button'; button.dataset.gradeAction = action;
           button.addEventListener('click', () => { if (action === 'correct') void this.correct([item]); else void this.useAutomatic(item); }); actions.append(button);
@@ -269,7 +272,7 @@
       finally { this.setBusy(false); }
     }
     async correct(items) {
-      items = items.filter(i => this.eligible(i)); if (!items.length || this.busy || this.externalBusy) return;
+      items = items.filter(i => this.canCorrect(i)); if (!items.length || this.busy || this.externalBusy) return;
       const credentials = this.hooks.getCredentials();
       if (!credentials.key.trim()) { this.message('Renseignez une clé API dans Réglages GPT, ou notez les réponses manuellement.', true); this.hooks.settings(); return; }
       this.validationNotice = ''; this.running = true; this.stopRequested = false; this.setBusy(true); this.message(); $('gradingProgress').hidden = false;
@@ -295,6 +298,7 @@
             clearTimeout(timer);
             if (this.stopRequested) continue;
             const record = this.record(item); record.automatic = { ...result, maxPoints: q.maxPoints, sourceKey: item.ctx.sourceKey, model: credentials.model, at: now() }; delete record.error;
+            if (record.manual?.by === 'accepted-auto') delete record.manual;
             completed++; await this.save(item.batch);
           } catch (error) {
             if (this.stopRequested) continue;
@@ -358,7 +362,7 @@
       finally { this.setBusy(false); }
     }
     async useAutomatic(item) {
-      if (!item.autoCurrent || !item.record.manual || this.busy || this.externalBusy || !this.eligible(item)) return;
+      if (!item.autoCurrent || item.record.manual?.by !== 'manual' || this.busy || this.externalBusy || !this.eligible(item)) return;
       const automatic = item.record.automatic;
       if (item.record.manual && !await this.hooks.confirm('Utiliser la correction GPT ?', `La note retenue pour cette copie deviendra ${fmt(automatic.score)} / ${fmt(automatic.maxPoints)}. Justification GPT : ${automatic.comment}`, 'Utiliser cette correction')) return;
       await this.putManual(item, automatic.criteria, automatic.comment, 'accepted-auto');
@@ -414,7 +418,7 @@
       });
       $('validateGrading').addEventListener('click', () => { void this.validateList(); });
       $('runGrading').addEventListener('click', () => { void this.correct(this.filtered.filter(i => this.needsGrading(i))); });
-      $('rerunGrading').addEventListener('click', async () => { const selected = this.filtered.filter(i => this.eligible(i)); if (await this.hooks.confirm('Recorriger cette sélection ?', `Relancer GPT sur ${selected.length} ${this.allQuestions() ? 'réponse(s), toutes questions confondues' : 'copie(s) pour cette seule question'} ? Les derniers résultats GPT seront remplacés. Les notes manuelles restent conservées.`, 'Recorriger la sélection')) await this.correct(selected); });
+      $('rerunGrading').addEventListener('click', async () => { const selected = this.filtered.filter(i => this.canCorrect(i)); if (!selected.length) return; if (await this.hooks.confirm('Recorriger cette sélection ?', `Relancer GPT sur ${selected.length} ${this.allQuestions() ? 'réponse(s), toutes questions confondues' : 'copie(s) pour cette seule question'} ? Les derniers résultats GPT seront remplacés et devront être validés à nouveau. Les réponses évaluées manuellement sont exclues.`, 'Recorriger la sélection')) await this.correct(selected); });
       const stop = () => { this.stopRequested = true; for (const controller of this.controllers || []) controller.abort(); this.sync(); };
       $('cancelGrading').addEventListener('click', stop); document.addEventListener('keydown', event => { if (event.key === 'Escape' && this.running) stop(); });
       $('cancelGradeEdit').addEventListener('click', () => $('gradeEditDialog').close());

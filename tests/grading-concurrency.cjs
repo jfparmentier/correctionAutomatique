@@ -133,5 +133,26 @@ async function main() {
   gate.events.get('cancelGrading:click')(); releaseGate('image'); await gateRun;
   assert.equal(gate.requests.length, 0); assert.equal(gate.writes.length, 0);
   console.log('OK Arrêt pendant le recadrage : aucun appel envoyé.');
+
+  const rerun = fixture(2, 4), manualItem = rerun.items[0], validatedItem = rerun.items[1];
+  const manual = { by: 'manual', score: 0, comment: 'Décision de l’enseignant.', sourceKey: 'ancien-barème' };
+  manualItem.copy.grades = { [manualItem.question.id]: { version: 1, manual } };
+  validatedItem.copy.grades = { [validatedItem.question.id]: { version: 1, manual: { by: 'accepted-auto', score: 0 } } };
+  const rerunTask = rerun.workspace.correct(rerun.items); await complete(rerun); await rerunTask;
+  assert.equal(rerun.requests.length, 3);
+  assert.equal(rerun.requests.some(request => request.image === `image:${manualItem.copy.id}:${manualItem.question.id}`), false);
+  assert.deepEqual(manualItem.copy.grades[manualItem.question.id], { version: 1, manual });
+  assert.equal(validatedItem.copy.grades[validatedItem.question.id].manual, undefined);
+  assert.equal(validatedItem.copy.grades[validatedItem.question.id].automatic.score, 2);
+  console.log('OK Nouvelle correction : aucune requête pour les évaluations manuelles, même anciennes ; les anciennes validations GPT sont retirées après succès.');
+
+  const retry = fixture(1, 1), item = retry.items[0];
+  const accepted = { by: 'accepted-auto', score: 0 };
+  item.copy.grades = { [item.question.id]: { version: 1, manual: accepted } };
+  const retryTask = retry.workspace.correct(retry.items);
+  await until(() => retry.requests.length === 1);
+  retry.requests[0].reject(new Error('Réponse invalide.')); await retryTask;
+  assert.deepEqual(item.copy.grades[item.question.id].manual, accepted);
+  console.log('OK Une nouvelle correction échouée conserve la précédente validation.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

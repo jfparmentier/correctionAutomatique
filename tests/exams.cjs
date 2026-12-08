@@ -72,7 +72,7 @@ async function main() {
   await fs.mkdir(output, { recursive: true }); temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'copies-exams-test-'));
   await launch(path.join(temporary, 'main-profile')); report.browser = context.browser().version();
   assert.equal(new URL(page.url()).protocol, 'file:'); assert.equal(await page.locator('#libraryEmpty').isVisible(), true);
-  await create('Thermodynamique', '#createExamCard'); assert.equal(await page.locator('#paper').isVisible(), false);
+  await create('Thermodynamique', '#firstExamButton'); assert.equal(await page.locator('#paper').isVisible(), false);
   checked('Création d’un examen avec uniquement un titre, en ouverture directe file://');
   await upload(); await draw('#zoneList [data-zone="name"]', 0.13, 0.11, 0.5, 0.05);
   await draw('#addQuestion', 0.12, 0.2, 0.35, 0.22);
