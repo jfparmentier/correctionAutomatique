@@ -161,21 +161,6 @@
     async setSetting(key, value) {
       if (db) await transaction('settings', 'readwrite', tx => tx.objectStore('settings').put(value, key));
       settings.set(key, copy(value));
-    },
-    async readPrototype() {
-      if (!db) return null;
-      return new Promise(resolve => {
-        const req = indexedDB.open('copies-local-prototype', 1);
-        req.onupgradeneeded = () => req.transaction.abort();
-        req.onerror = req.onblocked = () => resolve(null);
-        req.onsuccess = () => {
-          const legacy = req.result;
-          if (!legacy.objectStoreNames.contains('sessions')) { legacy.close(); resolve(null); return; }
-          const read = legacy.transaction('sessions').objectStore('sessions').get('current');
-          read.onsuccess = () => { legacy.close(); resolve(read.result || null); };
-          read.onerror = () => { legacy.close(); resolve(null); };
-        };
-      });
     }
   };
 })();

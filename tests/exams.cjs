@@ -13,7 +13,7 @@ let context, page, temporary;
 const errors = [], requests = [];
 const url = name => pathToFileURL(path.join(root, name)).href;
 const checked = text => { report.checks.push(text); console.log('OK', text); };
-async function launch(profile, filename = 'index.html') {
+async function launch(profile) {
   context = await chromium.launchPersistentContext(profile, { channel: 'chrome', headless: true, viewport: { width: 1500, height: 1100 }, acceptDownloads: true });
   page = context.pages()[0] || await context.newPage();
   await context.addInitScript(() => {
@@ -22,8 +22,8 @@ async function launch(profile, filename = 'index.html') {
   });
   page.on('pageerror', e => errors.push(e.message));
   page.on('request', r => requests.push(r.url()));
-  await page.goto(url(filename));
-  await page.waitForFunction(name => !document.getElementById(name).disabled, filename === 'index.html' ? 'libraryButton' : 'importButton');
+  await page.goto(url('index.html'));
+  await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
 }
 async function saved() { await page.waitForFunction(() => document.getElementById('saveStatus').dataset.state === 'saved'); }
 async function create(title, button = '#createExamCard') {
@@ -228,26 +228,36 @@ async function main() {
   await page.screenshot({ path: path.join(output, 'exams-mobile.png'), fullPage: true }); checked('Interface à 390 pixels sans débordement horizontal');
   await context.close();
 
-  await launch(path.join(temporary, 'legacy-profile'), 'prototype.html');
-  await page.locator('#pdfInput').setInputFiles(path.join(root, 'exemple', 'exemple_feuille_reponse.pdf'));
-  await page.waitForFunction(() => !document.getElementById('paper').hidden && !document.getElementById('importButton').disabled);
-  const box = await page.locator('#selectionLayer').boundingBox(); await page.mouse.move(box.x + box.width * .1, box.y + box.height * .12); await page.mouse.down(); await page.mouse.move(box.x + box.width * .5, box.y + box.height * .18, { steps: 5 }); await page.mouse.up();
-  await page.waitForFunction(() => document.getElementById('saveStatus').textContent.includes('Enregistré'));
+  await launch(path.join(temporary, 'legacy-profile'));
+  await page.evaluate(async document => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('copies-local-prototype', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('sessions');
+      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('sessions', 'readwrite');
+      tx.objectStore('sessions').put({ document: { name: document.name, bytes: Uint8Array.from(atob(document.bytes), c => c.charCodeAt(0)) }, regions: { 1: { x: .1, y: .12, w: .4, h: .06 } } }, 'current');
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    }); db.close();
+  }, geometry.data.document);
   await context.close(); await launch(path.join(temporary, 'legacy-profile'));
-  assert.equal(await page.locator('#examGrid .exam-card').count(), 1); await page.locator('.exam-card-open').click();
-  await page.waitForFunction(() => !document.getElementById('importButton').disabled && !document.getElementById('editorView').hidden);
-  assert.equal(await page.locator('#zoneList .zone-item').count(), 2);
+  assert.equal(await page.locator('#examGrid .exam-card').count(), 0);
+  assert.equal(await page.locator('#libraryEmpty').isVisible(), true);
   const legacyIntact = await page.evaluate(async () => {
     const db = await new Promise(resolve => { const r = indexedDB.open('copies-local-prototype'); r.onsuccess = () => resolve(r.result); });
     const result = await new Promise(resolve => { const r = db.transaction('sessions').objectStore('sessions').get('current'); r.onsuccess = () => resolve(!!r.result.document && Object.keys(r.result.regions).length === 1); }); db.close(); return result;
   });
-  assert.equal(legacyIntact, true); await page.reload(); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled); assert.equal((await page.evaluate(() => ExamStore.init())).length, 1);
-  checked('Migration automatique du prototype, zones reprises comme questions, sauvegarde d’origine conservée et absence de doublon');
+  assert.equal(legacyIntact, true);
+  await page.locator('#backupInput').setInputFiles({ name: 'ancienne-session.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'copies-local-prototype', version: 1, session: { document: geometry.data.document } })) });
+  await page.waitForFunction(() => document.getElementById('notice').textContent.includes('Restauration impossible'));
+  assert.equal(await page.locator('#examGrid .exam-card').count(), 0);
+  checked('Ancienne session ignorée au démarrage et à l’import : aucun examen recréé, données locales d’origine conservées');
   await context.close();
   await launch(path.join(temporary, 'fallback-profile'));
   await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('Refusé', 'SecurityError'); } }));
   await page.reload(); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
-  await create('Examen en mémoire');
+  await create('Examen en mémoire', '#firstExamButton');
   await page.locator('#pdfInput').setInputFiles(path.join(root, 'exemple', 'exemple_feuille_reponse.pdf'));
   await page.waitForFunction(() => !document.getElementById('paper').hidden && !document.getElementById('importButton').disabled);
   assert.match(await page.locator('#saveStatus').textContent(), /mémoire/);

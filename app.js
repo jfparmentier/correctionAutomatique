@@ -612,13 +612,6 @@
     });
     return exam;
   }
-  function fromPrototype(legacy, pages) {
-    const exam = freshExam('Examen du prototype'); exam.origin = 'prototype-v1';
-    for (const [page, region] of Object.entries(legacy.regions || {})) {
-      const q = freshQuestion(exam.questions.length + 1); q.region = validateRegion({ ...region, page: Number(page) }, pages); exam.questions.push(q);
-    }
-    return exam;
-  }
   async function importBackup(file) {
     if (!file || locked || generating) return;
     locked = true; sync(); let prepared;
@@ -631,8 +624,6 @@
         if (backup.document) data = decodeDocument(backup.document);
         if (data) prepared = await prepareDocument(data);
         candidate = validateExam(backup.exam, prepared?.pdf.numPages || 0);
-      } else if (backup.format === 'copies-local-prototype' && backup.version === 1 && backup.session?.document) {
-        data = decodeDocument(backup.session.document); prepared = await prepareDocument(data); candidate = fromPrototype(backup.session, prepared.pdf.numPages);
       } else throw new Error('Ce fichier n’est pas une sauvegarde de Copies.');
       if (data) candidate.template = { name: data.name, pageCount: prepared.pdf.numPages };
       const bundles = [];
@@ -663,18 +654,6 @@
   function decodeDocument(source) {
     if (!source || typeof source.bytes !== 'string' || source.bytes.length > MAX_BYTES * 1.4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(source.bytes)) throw new Error('PDF de sauvegarde invalide.');
     return { name: text(source.name, 250) || 'feuille-reponse.pdf', bytes: Uint8Array.from(atob(source.bytes), c => c.charCodeAt(0)) };
-  }
-  async function migratePrototype() {
-    if (exams.some(e => e.origin === 'prototype-v1') || await store.getSetting('prototypeMigrated')) return false;
-    const legacy = await store.readPrototype();
-    if (!legacy?.document?.bytes) { await store.setSetting('prototypeMigrated', true); return false; }
-    let prepared;
-    try {
-      const data = { name: text(legacy.document.name, 250), bytes: new Uint8Array(legacy.document.bytes) };
-      prepared = await prepareDocument(data);
-      const exam = fromPrototype(legacy, prepared.pdf.numPages); exam.template = { name: data.name, pageCount: prepared.pdf.numPages };
-      await store.save(exam, data); exams.push(exam); await store.setSetting('prototypeMigrated', true); return true;
-    } finally { if (prepared) void prepared.pdf.destroy(); }
   }
   $('createForm').addEventListener('submit', async event => {
     event.preventDefault(); if (locked || generating) return;
@@ -801,12 +780,9 @@
       const savedModels = await store.getSetting('models'); if (savedModels?.analysis) models = { analysis: savedModels.analysis };
       const savedReasoningEffort = await store.getSetting('gradingReasoningEffort'); if (validReasoningEffort(savedReasoningEffort)) gradingReasoningEffort = savedReasoningEffort;
       const savedConcurrency = await store.getSetting('gradingConcurrency'); if (validGradingConcurrency(savedConcurrency)) gradingConcurrency = savedConcurrency;
-      let migrated = false;
-      try { migrated = await migratePrototype(); } catch { notice('La session du prototype n’a pas pu être reprise automatiquement. Vous pouvez importer son export JSON.', true); }
       const activeId = await store.getSetting('activeExamId');
       locked = false; initialized = true;
       if (exams.some(e => e.id === activeId)) await openExam(activeId); else renderLibrary();
-      if (migrated) notice('Votre PDF et ses zones du prototype ont été repris dans « Examen du prototype ». La sauvegarde d’origine est conservée.');
       if (!store.persistent) notice('Stockage automatique indisponible. Travaillez en mémoire et exportez vos examens avant de fermer.', true);
     } catch (error) { notice(`Initialisation impossible : ${error.message}`, true); }
     finally { locked = false; initialized = true; sync(); }

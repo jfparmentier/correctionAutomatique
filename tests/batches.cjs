@@ -38,7 +38,8 @@ async function launch(profile, file = 'index.html') {
   }, fakeKey);
   await context.route(/^https?:\/\//, route => { requests.push(route.request().url()); return route.abort(); });
   page = context.pages()[0] || await context.newPage(); page.on('pageerror', e => errors.push(e.message));
-  await page.goto(url(file)); await page.waitForFunction(id => !document.getElementById(id).disabled, file === 'index.html' ? 'libraryButton' : 'importButton');
+  await page.goto(url(file));
+  if (file === 'index.html') await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
 }
 async function idle() { await page.waitForFunction(() => !document.getElementById('batchesTab').disabled && !document.getElementById('importBatchButton').disabled); }
 async function save() { await page.waitForFunction(() => ['saved', 'memory'].includes(document.getElementById('saveStatus').dataset.state)); }
@@ -200,10 +201,10 @@ async function main() {
   checked('Suppression d’un examen : métadonnées et PDF de ses lots supprimés ensemble, autres examens préservés');
   await context.close();
 
-  await launch(path.join(temporary, 'upgrade'), 'prototype.html');
+  await launch(path.join(temporary, 'upgrade'), 'README.md');
   await page.evaluate(async fixture => {
     const db = await new Promise((resolve, reject) => { const r = indexedDB.open('copies-exams', 1); r.onupgradeneeded = () => ['exams', 'documents', 'settings'].forEach(n => r.result.createObjectStore(n)); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
-    await new Promise(resolve => { const tx = db.transaction(['exams', 'documents', 'settings'], 'readwrite'); tx.objectStore('exams').put(fixture.exam, fixture.exam.id); tx.objectStore('documents').put({ name: fixture.document.name, bytes: Uint8Array.from(atob(fixture.document.bytes), c => c.charCodeAt(0)) }, fixture.exam.id); tx.objectStore('settings').put(true, 'prototypeMigrated'); tx.oncomplete = resolve; }); db.close();
+    await new Promise(resolve => { const tx = db.transaction(['exams', 'documents', 'settings'], 'readwrite'); tx.objectStore('exams').put(fixture.exam, fixture.exam.id); tx.objectStore('documents').put({ name: fixture.document.name, bytes: Uint8Array.from(atob(fixture.document.bytes), c => c.charCodeAt(0)) }, fixture.exam.id); tx.oncomplete = resolve; }); db.close();
   }, fixture);
   await page.goto(url('index.html')); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
   assert.equal(await page.locator('#examGrid .exam-card').count(), 1); await page.locator('.exam-card-open').click(); await page.waitForFunction(() => !document.getElementById('batchesTab').disabled);

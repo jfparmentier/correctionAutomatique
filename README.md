@@ -200,18 +200,12 @@ Chaque examen est indépendant. IndexedDB conserve ses métadonnées et ses PDF 
 
 Revenir au même fichier `index.html`, dans le même navigateur et le même profil, restaure les examens et le dernier examen ouvert. Si des données ne sont pas enregistrées ou si une correction est en cours, l’application demande au navigateur de prévenir avant une fermeture ou un rechargement.
 
-L’icône de téléchargement de chaque carte dans **Mes examens** sauvegarde le gabarit, tous les PDF des lots, les zones, les groupes, leurs ajustements, la liste d’étudiants, les attributions, les notes et les justifications dans un JSON. Cette sauvegarde complète porte toujours sur tout l’examen, même si les résultats sont filtrés. Les sauvegardes sont limitées à 512 Mo. Chaque PDF importé reste limité à 80 Mo. **Importer une sauvegarde**, depuis Mes examens, crée un nouvel examen indépendant sans écraser un examen existant. Les identifiants des examens, questions, lots et copies sont renouvelés à l’import. Les ajustements et les notes des questions, ainsi que les rattachements des copies aux étudiants, sont remappés vers leurs nouveaux identifiants. Le format reste la version 3 ; les sauvegardes de la version 2 et du prototype restent importables.
+L’icône de téléchargement de chaque carte dans **Mes examens** sauvegarde le gabarit, tous les PDF des lots, les zones, les groupes, leurs ajustements, la liste d’étudiants, les attributions, les notes et les justifications dans un JSON. Cette sauvegarde complète porte toujours sur tout l’examen, même si les résultats sont filtrés. Les sauvegardes sont limitées à 512 Mo. Chaque PDF importé reste limité à 80 Mo. **Importer une sauvegarde**, depuis Mes examens, crée un nouvel examen indépendant sans écraser un examen existant. Les identifiants des examens, questions, lots et copies sont renouvelés à l’import. Les ajustements et les notes des questions, ainsi que les rattachements des copies aux étudiants, sont remappés vers leurs nouveaux identifiants. Le format reste la version 3 ; les sauvegardes de la version 2 restent importables.
 
 
 Si IndexedDB est refusé ou si une écriture de lot échoue (par exemple faute d’espace), l’application l’indique et conserve les données en mémoire : exporter chaque examen avant de fermer. Une nouvelle sauvegarde de lot réessaie aussi de conserver son PDF source si une première écriture a échoué. Exporter également avant de déplacer le dossier, d'effacer les données du navigateur ou de changer de profil. Éviter la navigation privée pour conserver les examens.
 
 La suppression d’un examen, d’un lot ou d’une question demande confirmation. Supprimer un examen supprime aussi les PDF de ses lots. Les autres examens restent indépendants. Une sauvegarde JSON permet de retrouver un examen supprimé.
-
-## Reprise de l'étape 1
-
-Au premier démarrage, la session du prototype est reprise, si elle existe, dans **Examen du prototype** : son PDF est conservé et ses cadres deviennent des questions à configurer. Aucun cadre n'est supposé être une zone d'identité : celle-ci reste à définir.
-
-La sauvegarde d'origine n'est pas modifiée. Les exports JSON de l'étape 1 sont aussi importables depuis Mes examens. Le prototype demeure accessible dans **prototype.html** et via le lien de la barre latérale ; son mode d'emploi initial est conservé dans **PROTOTYPE.md**.
 
 ## Vérifications
 
@@ -225,7 +219,7 @@ Tests navigateur dans Chrome, en ouverture directe `file://`, avec des profils t
 - réponses attendues GPT simulées avec transmission du recadrage exact et insertion automatique, barèmes soumis à validation, erreurs, annulation et délai ;
 - fermeture complète et relance du navigateur, sauvegarde/export/import et absence de clé dans les données ;
 - remplacement de PDF, suppressions confirmées, fichiers invalides et fonctionnement hors connexion ;
-- migration du prototype sans perte ni doublon et fonctionnement en mémoire si IndexedDB est indisponible ;
+- fonctionnement en mémoire si IndexedDB est indisponible ;
 - affichage sur ordinateur et écran de 390 pixels ;
 - imports successifs, découpages incomplets, doublons et pages ignorées ;
 - ajustements isolés par page et comparaison des recadrages pixel par pixel ;
@@ -247,7 +241,7 @@ Tests navigateur dans Chrome, en ouverture directe `file://`, avec des profils t
 - export PDF de tous les lots, annotations associées aux bonnes pages, conservation des originaux et des pages ignorées, cas de notes manuelles ou périmées, barèmes longs, rotations et annulation.
 - export ZIP depuis le bouton, un PDF par copie, ordre des pages du découpage, tableau Excel avec les cinq colonnes attendues, correspondance exacte des fichiers, homonymes, emails absents et annulation.
 
-Les tests utilisent une configuration fictive, même si `config.local.js` contient une clé. Les appels GPT sont simulés pour éviter tout envoi de copie et tout appel facturé. Les comptes rendus sont dans `tests/artifacts/exams-verification.json` et `tests/artifacts/batches-verification.json`. Les tests des lots bloquent et comptent tous les accès HTTP ; aucun n’est attendu. Le compte rendu `tests/artifacts/alignment-verification.json` vérifie aussi le défaut de cadrage sur les quatre zones d’identité d’exemple, une transformation synthétique connue, les refus de correspondance incertaine et la conservation des retouches. Il vérifie également les repères imprimés au milieu et en bas de la page, le cas d’une identité déjà retouchée qui bloquait auparavant le recalage de Q4, et l’accord entre cadre et recadrage après défilement et zoom. Des comparatifs sont disponibles dans `tests/artifacts/alignment-comparison.png` et `tests/artifacts/alignment-bottom-comparison.png`. Le compte rendu `tests/artifacts/identities-verification.json` couvre l’attribution avec une lecture PaddleOCR réelle puis des résultats locaux simulés, sans aucun accès HTTP ; le test `tests/paddle.cjs` vérifie séparément le moteur embarqué, sa reprise après arrêt et le rapprochement avec une liste. Le compte rendu `tests/artifacts/grading-verification.json` couvre la correction par question avec des réponses simulées, sans évaluer la qualité pédagogique réelle du modèle. Le compte rendu `tests/artifacts/results-verification.json` couvre les exports CSV, la fermeture complète du navigateur, la restauration, les écritures échouées et les statistiques des notes, sans accès HTTP. Les tests du prototype sont conservés dans `tests/prototype.cjs`.
+Les tests utilisent une configuration fictive, même si `config.local.js` contient une clé. Les appels GPT sont simulés pour éviter tout envoi de copie et tout appel facturé. Les comptes rendus sont dans `tests/artifacts/exams-verification.json` et `tests/artifacts/batches-verification.json`. Les tests des lots bloquent et comptent tous les accès HTTP ; aucun n’est attendu. Le compte rendu `tests/artifacts/alignment-verification.json` vérifie aussi le défaut de cadrage sur les quatre zones d’identité d’exemple, une transformation synthétique connue, les refus de correspondance incertaine et la conservation des retouches. Il vérifie également les repères imprimés au milieu et en bas de la page, le cas d’une identité déjà retouchée qui bloquait auparavant le recalage de Q4, et l’accord entre cadre et recadrage après défilement et zoom. Des comparatifs sont disponibles dans `tests/artifacts/alignment-comparison.png` et `tests/artifacts/alignment-bottom-comparison.png`. Le compte rendu `tests/artifacts/identities-verification.json` couvre l’attribution avec une lecture PaddleOCR réelle puis des résultats locaux simulés, sans aucun accès HTTP ; le test `tests/paddle.cjs` vérifie séparément le moteur embarqué, sa reprise après arrêt et le rapprochement avec une liste. Le compte rendu `tests/artifacts/grading-verification.json` couvre la correction par question avec des réponses simulées, sans évaluer la qualité pédagogique réelle du modèle. Le compte rendu `tests/artifacts/results-verification.json` couvre les exports CSV, la fermeture complète du navigateur, la restauration, les écritures échouées et les statistiques des notes, sans accès HTTP.
 
 Pour relancer les tests avec Node.js, Playwright et Chrome installés (Python 3 est aussi utilisé pour vérifier le ZIP et le classeur Excel) :
 
@@ -272,7 +266,6 @@ node tests/results-statistics.cjs
 node tests/results-sorting.cjs
 node tests/pdf-export.cjs
 node tests/alignment.cjs
-node tests/prototype.cjs
 # Si Playwright n'est pas installé dans ce dossier :
 PLAYWRIGHT_MODULE=/chemin/vers/playwright node tests/exams.cjs
 ```
@@ -281,9 +274,9 @@ PLAYWRIGHT_MODULE=/chemin/vers/playwright node tests/exams.cjs
 
 ```text
 index.html                 Liste et éditeur des examens
-styles.css                 Styles de l'éditeur (base locale : prototype.css)
+styles.css                 Styles de l'application
 app.js                     Examens, questions, zones et interactions
-exam-store.js              IndexedDB, PDF séparés, lots et lecture du prototype
+exam-store.js              IndexedDB, PDF séparés et lots
 exam-api.js                Génération GPT et validation des propositions
 batches-core.js            Découpage, géométrie et validation des lots
 page-alignment.js          Recalage local des repères imprimés du gabarit
@@ -301,7 +294,6 @@ copies-export.js           Archive ZIP des PDF individuels et Liste_envoi.xlsx
 config.local.js            Configuration locale personnelle (clé, modèle, raisonnement)
 config.example.js          Modèle de configuration sans clé à versionner
 vendor/                    Moteurs PDF, polices locales et licences
-prototype.html/js/css      Prototype de l'étape 1, conservé
 exemple/                   Fichiers fournis
 ```
 
