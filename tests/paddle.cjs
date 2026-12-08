@@ -19,7 +19,7 @@ async function main() {
     page.on('console', message => console.log('Navigateur :', message.text().slice(0, 1000)));
     page.on('worker', worker => console.log('Worker local créé :', worker.url()));
     await page.goto(pathToFileURL(path.join(root, 'index.html')).href);
-    await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+    await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
     assert.equal(await page.locator('#identityEngine,#identitySettings,#recognitionModel').count(), 0);
     assert.equal(await page.locator('.identity-engine,#identityPrivacy').count(), 0);
     assert.equal(await page.evaluate(() => typeof window.IdentityAI), 'undefined');

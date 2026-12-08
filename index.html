@@ -30,41 +30,42 @@
 </head>
 <body>
   <aside class="sidebar">
-    <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M8 5h14l4 4v19H8V5M4 23V2h15"/><path class="check" d="m12 17 4 4 7-8"/></svg></span><span>copies<span class="brand-sub">L’atelier de correction</span></span></a>
+    <button id="libraryButton" class="brand" type="button" aria-label="copies — Afficher mes examens" disabled><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M8 5h14l4 4v19H8V5M4 23V2h15"/><path class="check" d="m12 17 4 4 7-8"/></svg></span><span>copies<span class="brand-sub">L’atelier de correction</span></span></button>
     <div class="sidebar-rule"></div>
-    <button id="libraryButton" class="nav-current" type="button">Mes examens <span id="examCount">0</span></button>
-    <button id="newExamButton" class="button new-exam-button" type="button" disabled>Créer un examen</button>
-    <p class="sidebar-label exams-label">MES EXAMENS</p>
-    <nav id="examNavigation" class="exam-navigation" aria-label="Examens"></nav>
-    <div class="sidebar-footer"><div><span class="local-indicator"></span> Enregistré sur cet ordinateur<small><a href="prototype.html">Ouvrir le prototype de l’étape 1</a></small></div></div>
+    <div id="sidebarExam" class="sidebar-exam" hidden><textarea id="examTitle" class="sidebar-exam-title" rows="1" maxlength="200" aria-label="Titre de l’examen" spellcheck="false"></textarea></div>
+    <nav class="exam-steps" aria-label="Étapes de l’examen">
+      <button id="configurationTab" class="sidebar-step" type="button" data-exam-step="configuration" aria-pressed="false" disabled><span>Configuration</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
+      <button id="batchesTab" class="sidebar-step" type="button" data-exam-step="copies" aria-pressed="false" disabled><span>Copies</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
+      <button id="identitiesTab" class="sidebar-step" type="button" data-exam-step="identities" aria-pressed="false" disabled><span>Attribution</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
+      <button id="gradingTab" class="sidebar-step" type="button" data-exam-step="grading" aria-pressed="false" disabled><span>Correction</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
+      <button id="resultsTab" class="sidebar-step" type="button" data-exam-step="results" aria-pressed="false" disabled><span>Résultats</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
+    </nav>
+    <div class="sidebar-footer"><button id="settingsButton" class="button secondary" type="button" disabled>Réglages GPT</button></div>
   </aside>
   <main>
-    <header class="topbar"><div><button id="breadcrumbHome" class="text-button" type="button">Mes examens</button><span id="editorBreadcrumb" hidden><span class="topbar-divider">/</span><span id="breadcrumbTitle"></span></span></div><button id="settingsButton" class="button secondary" type="button">Réglages GPT</button></header>
     <div class="workspace">
       <div id="notice" class="notice" role="status" hidden></div>
       <section id="libraryView">
-        <div class="page-heading"><div><p class="eyebrow">VOTRE ESPACE DE CORRECTION</p><h1>Mes examens</h1><p class="intro">Préparez vos feuilles réponse, vos questions et vos barèmes.</p></div><button id="importBackupButton" class="button secondary" type="button" disabled>Importer une sauvegarde</button></div>
+        <div class="page-heading"><h1>Mes examens</h1><button id="importBackupButton" class="button secondary" type="button" disabled>Importer une sauvegarde</button></div>
         <div id="libraryEmpty" class="library-empty"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M17 7h22l10 10v40H17zM39 7v12h10M25 29h16M25 37h16M25 45h10"/></svg></span><h2>Votre premier examen commence ici</h2><p>Un titre suffit pour commencer. Vous ajouterez ensuite la feuille réponse et les zones à corriger.</p><button id="firstExamButton" class="button primary" type="button" disabled>Créer un examen</button></div>
-        <div id="examGrid" class="exam-grid"></div>
+        <div id="examGrid" class="exam-grid"><button id="createExamCard" class="exam-create-card" type="button" aria-label="Créer un examen" title="Créer un examen" disabled><span aria-hidden="true">+</span></button></div>
       </section>
       <section id="editorView" hidden>
-        <div class="page-heading editor-heading"><div class="exam-heading"><label id="examHeadingLabel" class="eyebrow" for="examTitle">CONFIGURATION DE L’EXAMEN</label><input id="examTitle" class="exam-title" maxlength="200" aria-label="Titre de l’examen"><p class="intro" id="examSummary"></p></div><div class="editor-state"><span id="examReadiness" class="readiness"></span><span id="saveStatus" class="save-indicator" role="status">Stockage local disponible</span></div></div>
-        <nav class="exam-tabs" aria-label="Étapes de l’examen"><button id="configurationTab" class="exam-tab active" type="button" aria-pressed="true">Configuration</button><button id="batchesTab" class="exam-tab" type="button" aria-pressed="false">Copies <span id="copiesTabCount">0</span></button><button id="identitiesTab" class="exam-tab" type="button" aria-pressed="false">Attribution</button><button id="gradingTab" class="exam-tab" type="button" aria-pressed="false">Correction</button><button id="resultsTab" class="exam-tab" type="button" aria-pressed="false">Résultats et exports</button></nav>
         <div id="configurationContent">
+        <div class="batch-heading"><h2>Configuration</h2></div>
         <div id="completionHint" class="completion-hint"></div>
         <div class="workbench exam-workbench">
           <section class="viewer-panel" aria-labelledby="viewerTitle">
             <div class="panel-heading"><div><h2 id="viewerTitle">Feuille réponse</h2><small id="documentName" class="document-caption">Aucun PDF importé</small></div><button id="importButton" class="text-button" type="button">Importer un PDF</button></div>
-            <div class="drawing-toolbar" role="group" aria-label="Outil de sélection"><button id="toolSelect" type="button" class="tool-button" aria-pressed="true">Sélectionner</button><button id="toolName" type="button" class="tool-button" aria-pressed="false">Zone Prénom Nom</button><button id="toolQuestion" type="button" class="tool-button" aria-pressed="false">Ajouter une question</button></div>
             <div class="viewer-toolbar"><div class="page-navigation"><button id="previousPage" class="icon-button" type="button" aria-label="Page précédente" disabled>‹</button><span id="pageLabel">Page — / —</span><button id="nextPage" class="icon-button" type="button" aria-label="Page suivante" disabled>›</button></div><div class="zoom-controls"><button id="zoomOut" class="icon-button" type="button" aria-label="Réduire le zoom" disabled>−</button><output id="zoomLabel">100 %</output><button id="zoomIn" class="icon-button" type="button" aria-label="Agrandir le zoom" disabled>+</button><button id="fitPage" class="text-button" type="button" disabled>Ajuster</button></div></div>
             <div id="viewerViewport" class="viewer-viewport"><div id="emptyDocument" class="empty-document"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M17 7h22l10 10v40H17zM39 7v12h10M25 29h16M25 37h16"/></svg></span><h3>Importez la feuille réponse vierge</h3><p>Déposez un PDF ici. Vous pourrez définir l’identité et les zones de réponse sur chaque page.</p><button id="emptyImportButton" class="button primary" type="button">Choisir un PDF</button><small>PDF multipage · 80 Mo maximum</small></div><div id="paper" class="paper" hidden><canvas id="pdfCanvas" aria-label="Page de la feuille réponse"></canvas><div id="selectionLayer" class="selection-layer"><div id="otherRegions"></div><div id="selectionBox" class="selection-box" tabindex="0" role="group" aria-label="Zone sélectionnée. Flèches pour déplacer, Maj pour accélérer, Supprimer pour retirer la zone." hidden><span class="selection-label" id="selectionLabel"></span><span class="handle nw" data-handle="nw"></span><span class="handle ne" data-handle="ne"></span><span class="handle sw" data-handle="sw"></span><span class="handle se" data-handle="se"></span></div></div></div><div id="renderProgress" class="render-progress" role="status" hidden>Lecture du PDF…</div></div>
             <div class="viewer-footer"><span id="toolHint">Importez votre feuille réponse pour définir les zones.</span></div>
           </section>
           <aside class="inspector exam-inspector" aria-label="Zones et configuration des questions">
-            <section class="inspector-section"><div class="panel-heading"><h2>Zones de l’examen</h2><span id="questionCount" class="tag">0 question</span></div><div id="zoneList" class="zone-list"></div></section>
+            <section class="inspector-section"><div class="panel-heading"><h2>Zones de l’examen</h2><span id="questionCount" class="tag">0 question - 0 point</span></div><div id="zoneList" class="zone-list"></div><button id="addQuestion" class="button secondary add-question" type="button" aria-pressed="false" disabled>Ajouter une question</button></section>
             <section class="inspector-section configuration-section">
               <div id="inspectorEmpty" class="inspector-empty"><h3>Un cadre pour chaque réponse</h3><p>Définissez la zone Prénom Nom, puis ajoutez une question en traçant sa zone sur le PDF.</p></div>
-              <div id="nameConfiguration" hidden><div class="panel-heading"><h2>Prénom Nom</h2></div><p class="field-help">Cette zone servira à attribuer les copies. Elle n’est pas incluse dans les appels de préparation des questions.</p><button id="redrawName" class="button secondary" type="button">Redessiner cette zone</button></div>
+              <div id="nameConfiguration" hidden><div class="panel-heading"><h2>Prénom Nom</h2></div></div>
               <form id="questionForm" hidden>
                 <div class="panel-heading"><h2 id="questionHeading">Question</h2><button id="deleteQuestion" class="text-button danger-text" type="button">Supprimer</button></div>
                 <label class="field-label" for="questionTitle">Intitulé</label><input id="questionTitle" class="full-input" maxlength="140">
@@ -76,7 +77,7 @@
                 <p id="aiStatus" class="api-status" role="status"></p><button id="cancelGeneration" class="button secondary" type="button" hidden>Annuler la génération</button><div id="proposalBox" class="proposal-box" hidden><h3 id="proposalHeading"></h3><p class="field-help">Relisez cette proposition avant de l’utiliser.</p><div id="proposalContent"></div><div class="proposal-actions"><button id="applyProposal" class="button primary" type="button">Utiliser cette proposition</button><button id="discardProposal" class="text-button" type="button">Ignorer</button></div></div>
                 <p class="field-help ai-privacy">Pour la réponse attendue, GPT reçoit l’énoncé, les points et l’image de la zone de cette question. La réponse générée est insérée directement et reste modifiable. Pour le barème, seuls l’énoncé, la réponse attendue et les points sont envoyés.</p>
               </form>
-              <details id="regionDetails" class="region-details" hidden open><summary>Vérifier la zone sélectionnée</summary><div id="cropPreview" class="crop-preview"><img id="cropImage" alt="Zone sélectionnée de la feuille réponse"><div class="crop-caption"><span id="cropDimensions"></span><button id="clearSelection" class="text-button" type="button">Retirer la zone</button></div></div><div class="geometry-fields"><label>X (%)<input id="regionX" type="number" min="0" max="100" step="0.1"></label><label>Y (%)<input id="regionY" type="number" min="0" max="100" step="0.1"></label><label>Largeur (%)<input id="regionW" type="number" min="0.1" max="100" step="0.1"></label><label>Hauteur (%)<input id="regionH" type="number" min="0.1" max="100" step="0.1"></label></div></details>
+              <details id="regionDetails" class="region-details" hidden open><summary>Vérifier la zone sélectionnée</summary><div id="cropPreview" class="crop-preview"><img id="cropImage" alt="Zone sélectionnée de la feuille réponse"></div></details>
             </section>
           </aside>
         </div>
@@ -85,12 +86,12 @@
         <section id="identitiesView" hidden aria-label="Attribution des étudiants"></section>
         <section id="gradingView" hidden aria-label="Correction par question"></section>
         <section id="resultsView" hidden aria-label="Résultats et exports"></section>
-        <footer class="workspace-footer"><div><strong>Conservation de l’examen</strong><span>La feuille réponse, les copies, les attributions et les notes restent dans ce navigateur.</span></div><div class="backup-actions"><button id="saveNow" class="button secondary" type="button">Sauvegarder maintenant</button><button id="exportExam" class="button secondary" type="button">Exporter la sauvegarde (JSON)</button></div></footer><p id="storageFootnote" class="storage-footnote">Exportez votre examen avant de déplacer le dossier ou de changer de navigateur.</p>
       </section>
     </div>
   </main>
+  <output id="saveStatus" hidden></output>
   <input id="batchInput" type="file" accept="application/pdf,.pdf" multiple hidden><input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden><input id="backupInput" type="file" accept="application/json,.json" hidden>
-  <dialog id="createDialog"><form id="createForm"><p class="eyebrow">NOUVEL EXAMEN</p><h2>Donnez-lui un titre</h2><p>Vous pourrez configurer la feuille réponse et les questions ensuite.</p><label class="field-label" for="newExamTitle">Titre de l’examen</label><input id="newExamTitle" class="full-input" required maxlength="200" placeholder="Ex. Thermodynamique — Décembre 2026" autofocus><div class="dialog-actions"><button class="button secondary" type="button" data-close="createDialog">Annuler</button><button id="createExamSubmit" class="button primary" type="submit">Créer l’examen</button></div></form></dialog>
+  <dialog id="createDialog"><form id="createForm"><p class="eyebrow">NOUVEL EXAMEN</p><h2 id="newExamTitleLabel">Nom de l’examen</h2><input id="newExamTitle" class="full-input" required maxlength="200" aria-labelledby="newExamTitleLabel" placeholder="Ex. Thermodynamique — Décembre 2026" autofocus><div class="dialog-actions"><button class="button secondary" type="button" data-close="createDialog">Annuler</button><button id="createExamSubmit" class="button primary" type="submit">Créer l’examen</button></div></form></dialog>
   <dialog id="settingsDialog"><form id="settingsForm">
     <p class="eyebrow">APPELS À LA DEMANDE</p><h2>Réglages GPT</h2>
     <p>La génération est facultative. Vous pouvez remplir tous les champs manuellement.</p>

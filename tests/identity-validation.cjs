@@ -1,3 +1,4 @@
+const { downloadExamBackup } = require('./exam-backup.cjs');
 /* Attribution review validation: actual UI/IndexedDB, local synthetic PDFs. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -16,7 +17,7 @@ async function main() {
   await context.route(/^https?:\/\//, route => { requests.push(route.request().url()); return route.abort(); });
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(pathToFileURL(path.join(root, 'index.html')).href);
-  await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+  await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
   const fixture = await page.evaluate(async () => {
     const b64 = bytes => { let text = ''; for (const byte of bytes) text += String.fromCharCode(byte); return btoa(text); };
     const at = new Date().toISOString();
@@ -38,7 +39,7 @@ async function main() {
   });
   const idle = async () => { await page.waitForFunction(() => !document.getElementById('identitiesTab').disabled); };
   const metadata = () => page.evaluate(async () => {
-    const id = document.querySelector('.exam-navigation button.active').dataset.examId;
+    const id = document.getElementById('editorView').dataset.examId;
     return { exam: (await ExamStore.readSavedMetadata(id)).exam, batches: (await ExamStore.readSavedMetadata(id)).batches };
   });
   await page.locator('#backupInput').setInputFiles({ name: 'fixture.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
@@ -117,8 +118,8 @@ async function main() {
     assert.deepEqual(reread.batches.find(b => b.id === batch.id).copies.find(c => c.id === copy.id).identity, copy.identity);
   }
   // JSON export/import preserves the distinct origin and remaps student IDs.
-  const pendingBackup = page.waitForEvent('download'); await page.locator('#exportExam').click();
-  const backupPath = path.join(temporary, 'validated.json'); await (await pendingBackup).saveAs(backupPath); await idle();
+  const exportedBackup = await downloadExamBackup(page);
+  const backupPath = path.join(temporary, 'validated.json'); await exportedBackup.saveAs(backupPath); await idle();
   await page.locator('#backupInput').setInputFiles(backupPath); await idle();
   await page.locator('#identitiesTab').click(); await idle();
   const restored = await metadata();
@@ -140,7 +141,7 @@ async function main() {
   assert.ok((await page.locator('.identity-name').allTextContents()).includes('Enseignant Correction'));
   // Independent workspace using the same real class to cover invalid contexts.
   const blocked = await page.evaluate(async () => {
-    const exam = structuredClone(window.testExam = (await ExamStore.readSavedMetadata(document.querySelector('.exam-navigation button.active').dataset.examId)).exam);
+    const exam = structuredClone(window.testExam = (await ExamStore.readSavedMetadata(document.getElementById('editorView').dataset.examId)).exam);
     const original = ExamStore.listBatches(exam.id), results = [];
     for (const kind of ['stale', 'unreviewed', 'duplicate']) {
       const batches = structuredClone(original), first = batches[0].copies[0];

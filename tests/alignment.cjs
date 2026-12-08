@@ -1,3 +1,4 @@
+const { downloadExamBackup } = require('./exam-backup.cjs');
 /* Regression: actual printed/scanned PDFs, legacy batches, and independently
    measured handwriting coverage. No personal config and no network access. */
 const assert = require('node:assert/strict');
@@ -15,16 +16,16 @@ async function launch(profile) {
   await context.addInitScript(() => { const cfg = { apiKey: '', models: { recognition: 'gpt-5.4-mini', analysis: 'gpt-5.4' } }; Object.defineProperty(window, 'COPIES_CONFIG', { get: () => cfg, set: () => {} }); });
   await context.route(/^https?:\/\//, route => { requests.push(route.request().url()); return route.abort(); });
   page = context.pages()[0] || await context.newPage(); page.on('pageerror', e => errors.push(e.message));
-  await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+  await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
 }
 async function idle() { await page.waitForFunction(() => !document.getElementById('batchesTab').disabled && !document.getElementById('importBatchButton').disabled); }
 async function saved() { await page.waitForFunction(() => document.getElementById('saveStatus').dataset.state === 'saved'); }
 async function backup(name) {
-  const event = page.waitForEvent('download'); await page.locator('#exportExam').click(); const download = await event;
+  const download = await downloadExamBackup(page);
   const filename = path.join(temporary, name); await download.saveAs(filename); return { filename, data: JSON.parse(await fs.readFile(filename, 'utf8')) };
 }
 async function importFile(filename, count) {
-  await page.locator('#backupInput').setInputFiles(filename); await page.waitForFunction(count => document.getElementById('examCount').textContent === String(count) && !document.getElementById('batchesTab').disabled, count);
+  await page.locator('#backupInput').setInputFiles(filename); await page.waitForFunction(() => !document.getElementById('editorView').hidden && !document.getElementById('batchesTab').disabled);
 }
 async function preview() { await page.locator('#copyCards .copy-card').first().click(); await idle(); }
 async function main() {

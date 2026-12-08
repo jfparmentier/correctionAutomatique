@@ -10,7 +10,7 @@ let context, page, temporary;
 const errors = [], requests = [];
 const checked = text => console.log('OK', text);
 const card = id => page.locator(`.exam-card[data-exam-id="${id}"]`);
-const idle = () => page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+const idle = () => page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
 const library = async () => { await page.locator('#libraryButton').click(); await idle(); };
 async function backup(id, name) {
   const event = page.waitForEvent('download'); await card(id).locator('.exam-export').click();
@@ -108,8 +108,8 @@ async function main() {
   await page.reload(); await idle();
   await card(duplicate.id).locator('.exam-card-open').focus(); await page.keyboard.press('Enter'); await idle();
   assert.equal(await page.locator('#configurationContent').isVisible(), true);
-  assert.equal(await page.locator('#examReadiness').innerText(), 'Prêt pour les copies');
-  assert.equal(await page.locator('#copiesTabCount').innerText(), '0');
+  assert.equal(await page.locator('#configurationTab').getAttribute('data-complete'), 'true');
+  assert.equal(await page.evaluate(() => String(ExamStore.batchCounts(document.getElementById('editorView').dataset.examId).copyCount)), '0');
   await page.locator('#examTitle').fill('Nouvelle session');
   await page.locator('#zoneList .zone-item').nth(1).click();
   await page.locator('#expectedAnswer').fill('Attendu modifié dans la copie.'); await library();
@@ -185,7 +185,7 @@ async function main() {
   for (const exam of afterDelete.exams) {
     await card(exam.id).locator('.exam-delete').click(); await page.locator('#confirmAccept').click(); await idle();
   }
-  assert.equal(await page.locator('#libraryEmpty').isVisible(), true); assert.equal(await page.locator('#examCount').innerText(), '0');
+  assert.equal(await page.locator('#libraryEmpty').isVisible(), true);
   assert.equal(await page.locator('.exam-card').count(), 0);
   checked('Suppression du dernier examen : retour à la liste vide et création disponible');
   assert.deepEqual(errors, []); assert.deepEqual(requests, []);

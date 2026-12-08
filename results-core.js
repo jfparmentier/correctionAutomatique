@@ -28,7 +28,7 @@
           if (!result) issues.push(`Q${i + 1} : ${state.toLocaleLowerCase('fr')}`);
           if (result && !data.confirmedCurrent && record.automatic.needsReview) warnings.push(`Q${i + 1} : ${record.automatic.reviewReason}`);
           if (currentError) warnings.push(`Q${i + 1}, dernière tentative : ${record.error.message}`);
-          return { questionId: q.id, result, state, score: result?.score ?? null, comment: result?.comment || '' };
+          return { questionId: q.id, result, state, confirmed: !!result && data.confirmedCurrent, score: result?.score ?? null, comment: result?.comment || '' };
         });
         const total = batchReady && grades.length && grades.every(g => g.result) ? sum(grades.map(g => g.score)) : null;
         rows.push({ batch, copy, number: ++number, localNumber: index + 1, identity, assignedIdentity, read, identityState, grades, total, maximum, issues, warnings, complete: issues.length === 0 });
@@ -36,7 +36,20 @@
     }
     const duplicates = I.duplicates(rows.map(row => ({ copy: { id: row.copy.id, identity: row.identity ? { assignment: row.identity } : null }, number: row.number, proposal: { reliable: false } })));
     for (const row of rows) if (duplicates.has(row.copy.id)) row.warnings.push(`Identité également attribuée à la/aux copie(s) ${duplicates.get(row.copy.id).join(', ')}`);
-    return { rows, maximum, complete: rows.filter(r => r.complete).length, warnings: rows.filter(r => r.warnings.length).length, questions: exam.questions.length };
+    const configuration = !!(exam.template && exam.nameRegion && exam.questions.length && exam.questions.every(q => q.title.trim()) && [...configured.values()].every(Boolean));
+    const copies = batches.length > 0 && batches.every(batch => I.readyBatch(batch, exam));
+    const identities = copies && rows.length > 0 && rows.every(row => row.identity && (I.teacherDecision(row.identity) || (!duplicates.has(row.copy.id) && I.match(row.read, exam.roster || []).reason === 'exact')));
+    const grading = configuration && copies && rows.length > 0 && rows.every(row => row.grades.every(grade => grade.confirmed));
+    const progress = { configuration, copies, identities, grading, results: configuration && copies && identities && grading && rows.every(row => Number.isFinite(row.total)) };
+    return { rows, maximum, complete: rows.filter(r => r.complete).length, warnings: rows.filter(r => r.warnings.length).length, questions: exam.questions.length, progress };
+  }
+  function statistics(rows) {
+    const values = rows.map(row => row.total).filter(Number.isFinite).sort((a, b) => a - b);
+    if (!values.length) return { count: 0, minimum: null, median: null, maximum: null, mean: null, standardDeviation: null };
+    let mean = 0, squares = 0;
+    values.forEach((value, index) => { const delta = value - mean; mean += delta / (index + 1); squares += delta * (value - mean); });
+    const middle = Math.floor(values.length / 2);
+    return { count: values.length, minimum: values[0], median: values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2, maximum: values[values.length - 1], mean, standardDeviation: Math.sqrt(Math.max(0, squares / values.length)) };
   }
   function csvCell(value) {
     let text = value == null ? '' : typeof value === 'number' ? String(value).replace('.', ',') : String(value);
@@ -57,11 +70,11 @@
       for (const grade of row.grades) values.push(grade.score, grade.comment, grade.state);
       values.push(row.issues.join(' | '), row.warnings.join(' | '));
       const line = values.map(csvCell).join(';'); characters += line.length + 2;
-      if (characters > 128 * 1024 * 1024) throw new Error('Cet export est trop volumineux. Exportez les lots séparément avec le filtre Lot.');
+      if (characters > 128 * 1024 * 1024) throw new Error('Cet export est trop volumineux (limite de 128 Mo).');
       lines.push(line);
     }
     return '\uFEFF' + lines.join('\r\n') + '\r\n';
   }
   const filename = title => `${title.replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 80) || 'examen'}_notes.csv`;
-  window.ResultsCore = { build, csv, csvCell, filename };
+  window.ResultsCore = { build, statistics, csv, csvCell, filename };
 })();

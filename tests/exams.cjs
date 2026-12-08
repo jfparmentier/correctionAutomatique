@@ -1,3 +1,4 @@
+const { downloadExamBackup } = require('./exam-backup.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -22,11 +23,12 @@ async function launch(profile, filename = 'index.html') {
   page.on('pageerror', e => errors.push(e.message));
   page.on('request', r => requests.push(r.url()));
   await page.goto(url(filename));
-  await page.waitForFunction(name => !document.getElementById(name).disabled, filename === 'index.html' ? 'newExamButton' : 'importButton');
+  await page.waitForFunction(name => !document.getElementById(name).disabled, filename === 'index.html' ? 'libraryButton' : 'importButton');
 }
 async function saved() { await page.waitForFunction(() => document.getElementById('saveStatus').dataset.state === 'saved'); }
-async function create(title) {
-  await page.locator('#newExamButton').click(); await page.locator('#newExamTitle').fill(title); await page.locator('#createExamSubmit').click();
+async function create(title, button = '#createExamCard') {
+  if (await page.locator('#libraryView').isHidden()) await page.locator('#libraryButton').click();
+  await page.locator(button).click(); await page.locator('#newExamTitle').fill(title); await page.locator('#createExamSubmit').click();
   await page.waitForFunction(title => document.getElementById('examTitle').value === title && !document.getElementById('importButton').disabled, title);
 }
 async function draw(mode, x, y, w, h) {
@@ -57,7 +59,7 @@ async function upload(name = 'exemple_feuille_reponse.pdf') {
   await saved();
 }
 async function getBackup(name) {
-  const event = page.waitForEvent('download'); await page.locator('#exportExam').click(); const download = await event;
+  const download = await downloadExamBackup(page);
   const filename = path.join(temporary, name); await download.saveAs(filename); return { filename, data: JSON.parse(await fs.readFile(filename, 'utf8')) };
 }
 const response = result => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(result) }] }] });
@@ -70,33 +72,32 @@ async function main() {
   await fs.mkdir(output, { recursive: true }); temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'copies-exams-test-'));
   await launch(path.join(temporary, 'main-profile')); report.browser = context.browser().version();
   assert.equal(new URL(page.url()).protocol, 'file:'); assert.equal(await page.locator('#libraryEmpty').isVisible(), true);
-  await create('Thermodynamique'); assert.equal(await page.locator('#paper').isVisible(), false);
+  await create('Thermodynamique', '#createExamCard'); assert.equal(await page.locator('#paper').isVisible(), false);
   checked('Création d’un examen avec uniquement un titre, en ouverture directe file://');
-  await upload(); await draw('#toolName', 0.13, 0.11, 0.5, 0.05);
-  await draw('#toolQuestion', 0.12, 0.2, 0.35, 0.22);
+  await upload(); await draw('#zoneList [data-zone="name"]', 0.13, 0.11, 0.5, 0.05);
+  await draw('#addQuestion', 0.12, 0.2, 0.35, 0.22);
   await fillQuestion('Diagramme P-V', 3, [['Axes et grandeurs', 1], ['Allure de la courbe', 2]]);
-  await draw('#toolQuestion', 0.52, 0.2, 0.35, 0.08);
+  await draw('#addQuestion', 0.52, 0.2, 0.35, 0.08);
   await fillQuestion('Travail échangé', 1, [['Expression et unité correctes', 1]]);
   assert.equal(await page.locator('#zoneList .zone-item').count(), 3);
-  assert.equal(await page.locator('#examReadiness').innerText(), 'Prêt pour les copies');
+  assert.equal(await page.locator('#configurationTab').getAttribute('data-complete'), 'true');
   assert.equal(await page.locator('#otherRegions .region-ghost').count(), 2);
   checked('Zone d’identité unique, plusieurs questions sur une même page et configuration complète');
   await page.locator('#maxPoints').fill('2');
   assert.match(await page.locator('#questionValidation').innerText(), /barème/);
-  assert.equal(await page.locator('#examReadiness').innerText(), 'Configuration incomplète');
+  assert.equal(await page.locator('#configurationTab').getAttribute('data-complete'), 'false');
   await page.locator('#maxPoints').fill('0.3'); await page.locator('.rubric-row input').first().fill('0.1'); await page.locator('#addCriterion').click();
   await page.locator('.rubric-row textarea').last().fill('Justification'); await page.locator('.rubric-row input').last().fill('0.2');
-  assert.equal(await page.locator('#examReadiness').innerText(), 'Prêt pour les copies');
+  assert.equal(await page.locator('#configurationTab').getAttribute('data-complete'), 'true');
   await page.locator('#maxPoints').fill('1'); await page.locator('.rubric-row input').first().fill('0.5'); await page.locator('.rubric-row input').last().fill('0.5');
   await saved(); checked('Validation du barème, détection des totaux incohérents et prise en charge des points décimaux');
-  await page.locator('#nextPage').click(); await page.waitForFunction(() => document.getElementById('pageLabel').textContent === 'Page 2 / 2' && !document.getElementById('toolQuestion').disabled);
-  await draw('#toolQuestion', 0.12, 0.2, 0.62, 0.1); await fillQuestion('Bilan énergétique', 2, [['Bilan et signes', 2]]);
+  await page.locator('#nextPage').click(); await page.waitForFunction(() => document.getElementById('pageLabel').textContent === 'Page 2 / 2' && !document.getElementById('addQuestion').disabled);
+  await draw('#addQuestion', 0.12, 0.2, 0.62, 0.1); await fillQuestion('Bilan énergétique', 2, [['Bilan et signes', 2]]);
   await page.locator('#zoneList .zone-item').nth(1).click();
   await page.waitForFunction(() => document.getElementById('pageLabel').textContent === 'Page 1 / 2' && document.getElementById('questionTitle').value === 'Diagramme P-V');
   assert.equal(await page.locator('#maxPoints').inputValue(), '3'); assert.equal(await page.locator('.rubric-row').count(), 2);
   const cropBefore = await page.locator('#cropImage').getAttribute('src');
   await page.locator('#zoomIn').click(); assert.equal(await page.locator('#cropImage').getAttribute('src'), cropBefore); await page.locator('#fitPage').click();
-  await page.locator('#toolName').click();
   await page.locator('#selectionBox').focus(); await page.keyboard.press('ArrowRight'); await saved();
   assert.equal(await page.locator('#zoneList .zone-item').count(), 4);
   const geometry = await getBackup('geometry.json');
@@ -109,7 +110,7 @@ async function main() {
   await page.screenshot({ path: path.join(output, 'exams-editor.png'), fullPage: true });
   checked('Configuration manuelle sans appel réseau et renommage sauvegardé');
   await create('Deuxième examen'); assert.equal(await page.locator('#zoneList .zone-item').count(), 1); assert.equal(await page.locator('#paper').isVisible(), false);
-  await page.locator('#examNavigation button').filter({ hasText: 'Thermodynamique — Session A' }).click();
+  await page.locator('#libraryButton').click(); await page.locator('.exam-card-open').filter({ hasText: 'Thermodynamique — Session A' }).click();
   await page.waitForFunction(() => document.getElementById('examTitle').value.includes('Session A') && !document.getElementById('importButton').disabled);
   await page.locator('#zoneList .zone-item').nth(1).click(); assert.equal(await page.locator('#questionTitle').inputValue(), 'Diagramme P-V');
   checked('Examens indépendants : changer d’examen conserve son PDF, ses questions et ses barèmes');
@@ -170,7 +171,7 @@ async function main() {
   }
   await page.unroute('https://api.openai.com/v1/responses');
   await page.route('https://api.openai.com/v1/responses', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.abort().catch(() => {}); });
-  await page.locator('#generateExpected').click(); assert.equal(await page.locator('#newExamButton').isDisabled(), true); await page.locator('#cancelGeneration').click(); await aiDone();
+  await page.locator('#generateExpected').click(); assert.equal(await page.locator('#libraryButton').isDisabled(), true); await page.locator('#cancelGeneration').click(); await aiDone();
   assert.match(await page.locator('#aiStatus').innerText(), /annulée/);
   assert.equal(await page.locator('#expectedAnswer').inputValue(), 'Réponse proposée pour le diagramme.');
   await page.evaluate(() => { window.COPIES_CONFIG.timeoutMs = 1000; }); await page.locator('#generateExpected').click(); await aiDone();
@@ -194,7 +195,7 @@ async function main() {
   await page.locator('#libraryButton').click();
   await page.waitForFunction(() => !document.getElementById('importBackupButton').disabled && !document.getElementById('libraryView').hidden);
   await page.locator('#backupInput').setInputFiles(backup.filename);
-  await page.waitForFunction(() => document.getElementById('examCount').textContent === '3' && !document.getElementById('importButton').disabled);
+  await page.waitForFunction(() => !document.getElementById('editorView').hidden && !document.getElementById('importButton').disabled);
   const restored = await getBackup('restored.json'); assert.notEqual(restored.data.exam.id, backup.data.exam.id); assert.notEqual(restored.data.exam.questions[0].id, backup.data.exam.questions[0].id);
   assert.deepEqual(restored.data.exam.nameRegion, backup.data.exam.nameRegion);
   assert.equal(restored.data.document.bytes, backup.data.document.bytes);
@@ -214,14 +215,14 @@ async function main() {
   await page.locator('#deleteQuestion').click(); await page.locator('#confirmCancel').click();
   assert.equal(await page.locator('#zoneList .zone-item').count(), 4);
   await page.locator('#deleteQuestion').click(); await page.locator('#confirmAccept').click(); assert.equal(await page.locator('#zoneList .zone-item').count(), 3);
-  const deletedExamId = await page.locator('#examNavigation button.active').getAttribute('data-exam-id');
+  const deletedExamId = await page.locator('#editorView').getAttribute('data-exam-id');
   await page.locator('#libraryButton').click();
-  await page.locator(`.exam-card[data-exam-id="${deletedExamId}"] .exam-delete`).click(); await page.locator('#confirmAccept').click(); await page.waitForFunction(() => document.getElementById('examCount').textContent === '2');
+  await page.locator(`.exam-card[data-exam-id="${deletedExamId}"] .exam-delete`).click(); await page.locator('#confirmAccept').click(); await page.waitForFunction(() => document.querySelectorAll('#examGrid .exam-card').length === 2);
   checked('Suppression d’une question et d’un examen avec confirmation, sans affecter les autres examens');
   await page.locator('#backupInput').setInputFiles({ name: 'invalide.json', mimeType: 'application/json', buffer: Buffer.from('{"format":"incorrect"}') });
-  await page.waitForFunction(() => document.getElementById('notice').textContent.includes('Restauration impossible')); assert.equal(await page.locator('#examCount').innerText(), '2');
-  await context.setOffline(true); await page.reload(); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
-  await page.locator('#examNavigation button').filter({ hasText: 'Session A' }).click(); await page.waitForFunction(() => !document.getElementById('paper').hidden && !document.getElementById('importButton').disabled);
+  await page.waitForFunction(() => document.getElementById('notice').textContent.includes('Restauration impossible')); assert.equal(await page.locator('#examGrid .exam-card').count(), 2);
+  await context.setOffline(true); await page.reload(); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
+  await page.locator('.exam-card-open').filter({ hasText: 'Session A' }).click(); await page.waitForFunction(() => !document.getElementById('paper').hidden && !document.getElementById('importButton').disabled);
   await context.setOffline(false); checked('Sauvegardes invalides rejetées et réouverture des examens sans Internet');
   await page.setViewportSize({ width: 390, height: 900 }); await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
   await page.screenshot({ path: path.join(output, 'exams-mobile.png'), fullPage: true }); checked('Interface à 390 pixels sans débordement horizontal');
@@ -233,23 +234,23 @@ async function main() {
   const box = await page.locator('#selectionLayer').boundingBox(); await page.mouse.move(box.x + box.width * .1, box.y + box.height * .12); await page.mouse.down(); await page.mouse.move(box.x + box.width * .5, box.y + box.height * .18, { steps: 5 }); await page.mouse.up();
   await page.waitForFunction(() => document.getElementById('saveStatus').textContent.includes('Enregistré'));
   await context.close(); await launch(path.join(temporary, 'legacy-profile'));
-  assert.equal(await page.locator('#examCount').innerText(), '1'); await page.locator('#examNavigation button').click();
+  assert.equal(await page.locator('#examGrid .exam-card').count(), 1); await page.locator('.exam-card-open').click();
   await page.waitForFunction(() => !document.getElementById('importButton').disabled && !document.getElementById('editorView').hidden);
   assert.equal(await page.locator('#zoneList .zone-item').count(), 2);
   const legacyIntact = await page.evaluate(async () => {
     const db = await new Promise(resolve => { const r = indexedDB.open('copies-local-prototype'); r.onsuccess = () => resolve(r.result); });
     const result = await new Promise(resolve => { const r = db.transaction('sessions').objectStore('sessions').get('current'); r.onsuccess = () => resolve(!!r.result.document && Object.keys(r.result.regions).length === 1); }); db.close(); return result;
   });
-  assert.equal(legacyIntact, true); await page.reload(); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled); assert.equal(await page.locator('#examCount').innerText(), '1');
+  assert.equal(legacyIntact, true); await page.reload(); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled); assert.equal((await page.evaluate(() => ExamStore.init())).length, 1);
   checked('Migration automatique du prototype, zones reprises comme questions, sauvegarde d’origine conservée et absence de doublon');
   await context.close();
   await launch(path.join(temporary, 'fallback-profile'));
   await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('Refusé', 'SecurityError'); } }));
-  await page.reload(); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+  await page.reload(); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
   await create('Examen en mémoire');
   await page.locator('#pdfInput').setInputFiles(path.join(root, 'exemple', 'exemple_feuille_reponse.pdf'));
   await page.waitForFunction(() => !document.getElementById('paper').hidden && !document.getElementById('importButton').disabled);
-  assert.match(await page.locator('#saveStatus').innerText(), /mémoire/);
+  assert.match(await page.locator('#saveStatus').textContent(), /mémoire/);
   const fallback = await getBackup('fallback.json'); assert.equal(fallback.data.exam.title, 'Examen en mémoire');
   checked('IndexedDB refusé : création, PDF et export disponibles en mémoire avec avertissement explicite');
   assert.deepEqual(errors, []); assert.deepEqual(requests.filter(u => /^https?:/.test(u) && !u.startsWith('https://api.openai.com/')), []);

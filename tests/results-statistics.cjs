@@ -1,0 +1,17 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const context = { window: {} };
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../results-core.js'), 'utf8'), context);
+const statistics = totals => context.window.ResultsCore.statistics(totals.map(total => ({ total })));
+const sample = statistics([2, 4, 4, 4, 5, 5, 7, 9]);
+assert.equal(sample.minimum, 2); assert.equal(sample.median, 4.5); assert.equal(sample.maximum, 9);
+assert.equal(sample.mean, 5); assert.ok(Math.abs(sample.standardDeviation - 2) < 1e-12);
+const partial = statistics([null, undefined, NaN, Infinity, 0, 6, 12]);
+assert.equal(partial.count, 3); assert.equal(partial.minimum, 0); assert.equal(partial.median, 6);
+assert.equal(partial.mean, 6); assert.ok(Math.abs(partial.standardDeviation - Math.sqrt(24)) < 1e-12);
+const single = statistics([0]); assert.equal(single.median, 0); assert.equal(single.standardDeviation, 0);
+const empty = statistics([null, NaN]); assert.equal(empty.count, 0);
+for (const key of ['minimum', 'median', 'maximum', 'mean', 'standardDeviation']) assert.equal(empty[key], null);
+console.log('OK Statistiques : médianes paires et impaires, écart-type de population, zéro, notes absentes, note unique et sélection vide.');

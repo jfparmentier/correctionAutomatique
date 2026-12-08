@@ -1,3 +1,4 @@
+const { downloadExamBackup } = require('./exam-backup.cjs');
 /* Full local result/export/storage workflow, with no HTTP access or real key. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -18,7 +19,7 @@ async function library() { await page.locator('#libraryButton').click(); await p
 async function importFile(file) { await page.locator('#backupInput').setInputFiles(file); await page.waitForFunction(() => !document.getElementById('editorView').hidden && !document.getElementById('resultsTab').disabled); }
 async function download(id, name) { const event = page.waitForEvent('download'); await page.locator(`#${id}`).click(); const item = await event; const file = path.join(temporary, name); await item.saveAs(file); await idle(); return { file, bytes: await fs.readFile(file) }; }
 async function csv(name) { const data = await download('exportResultsCSV', name); return { ...data, rows: parseCSV(data.bytes.toString('utf8')) }; }
-async function backup(name) { const data = await download('exportExam', name); return { ...data, data: JSON.parse(data.bytes.toString('utf8')) }; }
+async function backup(name) { const item = await downloadExamBackup(page), file = path.join(temporary, name); await item.saveAs(file); const bytes = await fs.readFile(file); return { file, bytes, data: JSON.parse(bytes.toString('utf8')) }; }
 function parseCSV(input) {
   const rows = []; let record = [], field = '', quoted = false; input = input.replace(/^\uFEFF/, '');
   for (let i = 0; i < input.length; i++) {
@@ -50,9 +51,8 @@ async function launch(profile, memory = false) {
   }, { key: fakeKey, memory });
   await context.route(/^https?:\/\//, route => { requests.push(route.request().url()); return route.abort(); });
   page = context.pages()[0] || await context.newPage(); page.on('pageerror', e => errors.push(e.message));
-  await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+  await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
 }
-async function verify() { await page.locator('#verifySavedExam').click(); await idle(); return page.locator('#savedVerificationStatus').innerText(); }
 async function manualQuestion(n, question, checked) {
   await row(n).locator('.result-score').nth(question).click(); await idle(); const card = page.locator(`.grading-row[data-copy-number="${n}"]`);
   await page.waitForFunction(n => document.querySelector(`.grading-row[data-copy-number="${n}"]`)?.dataset.loaded === 'true', n);
@@ -104,13 +104,11 @@ async function main() {
   assert.equal(exported[0].Signalements, '');
   checked('Résultats et CSV : distinction entre note GPT, note validée et note manuelle ; signalement déjà validé non réaffiché');
   checked('CSV UTF-8 BOM : toutes les pages exportées, accents et champs multilignes conservés, formules neutralisées, notes manquantes vides');
-  const lotB = await page.locator('#resultsBatch option').nth(2).getAttribute('value'); await page.locator('#resultsBatch').selectOption(lotB); const selected = await csv('lot-b.csv'); assert.equal(selected.rows.length, 25); assert.ok(records(selected.rows).every(r => r.Lot === 'Lot B'));
+  const lotB = await page.locator('#resultsBatch option').nth(2).getAttribute('value'); await page.locator('#resultsBatch').selectOption(lotB); const selected = await csv('lot-b.csv'); assert.equal(selected.rows.length, 29); assert.deepEqual(selected.rows, first.rows);
   await page.locator('#resultsNext').click(); assert.equal(await page.locator('#resultsRows tr').count(), 4); assert.equal(await row(25).locator('.result-student').innerText(), 'Mononyme'); await page.locator('#resultsBatch').selectOption(''); await page.locator('#resultsState').selectOption('incomplete'); assert.equal(await page.locator('#resultsRows tr').count(), 2);
-  await page.locator('#resultsSearch').fill('Émilie'); assert.equal(await page.locator('#resultsRows tr').count(), 1); const searched = await csv('emilie.csv'); assert.equal(searched.rows.length, 2);
+  await page.locator('#resultsSearch').fill('Émilie'); assert.equal(await page.locator('#resultsRows tr').count(), 1); const searched = await csv('emilie.csv'); assert.equal(searched.rows.length, 29); assert.deepEqual(searched.rows, first.rows);
   await page.locator('#resultsSearch').fill(''); await page.locator('#resultsState').selectOption('all');
-  checked('Filtres de lot, état et nom : export de toute la sélection, indépendamment de la pagination');
-  assert.match(await verify(), /Sauvegarde locale vérifiée.*3 PDF.*2 lot.*28 copie/);
-  checked('Vérification réelle d’IndexedDB : métadonnées relues, empreintes et nombre de pages des trois PDF contrôlés sans réseau');
+  checked('Filtres de lot, état et nom appliqués au tableau ; CSV contenant toujours toutes les copies de tous les lots');
   await row(3).locator('.result-student').click(); await idle(); await page.waitForFunction(() => document.querySelector('#identityRows .identity-row')?.dataset.loaded === 'true');
   const identityCard = page.locator('#identityRows .identity-row').nth(2); await identityCard.scrollIntoViewIfNeeded(); await identityCard.locator('.identity-name-input').fill('Émilie Durand'); await identityCard.locator('.identity-name-input').press('Enter'); await idle(); await results();
   await manualQuestion(3, 1, [true]); await manualQuestion(4, 0, [true, true]); await saved();
@@ -120,10 +118,10 @@ async function main() {
   const stored = await backup('complete.json'); assert.equal(stored.bytes.toString('utf8').includes(fakeKey), false);
   await context.close(); await launch(path.join(temporary, 'profile')); await idle(); assert.match(await page.locator('#resultsSummary').innerText(), /28 copie.*28 complète/);
   const afterRestart = await csv('restart.csv'); assert.equal(afterRestart.bytes.toString('utf8'), completed.bytes.toString('utf8'));
-  await library(); await importFile(stored.file); await results(); await saved(); const afterRestore = await csv('restored.csv'); assert.equal(afterRestore.bytes.toString('utf8'), completed.bytes.toString('utf8')); assert.match(await verify(), /Sauvegarde locale vérifiée/);
+  await library(); await importFile(stored.file); await results(); await saved(); const afterRestore = await csv('restored.csv'); assert.equal(afterRestore.bytes.toString('utf8'), completed.bytes.toString('utf8'));
   checked('Fermeture complète, relance et restauration JSON en nouvel examen : CSV identique, notes et PDF conservés, clé exclue');
   const retry = await page.evaluate(async () => {
-    const id = document.querySelector('.exam-navigation button.active').dataset.examId, stored = await ExamStore.readSavedMetadata(id), source = await ExamStore.getDocument(id), probe = { ...stored.exam, id: crypto.randomUUID(), title: 'Test source à réessayer' };
+    const id = document.getElementById('editorView').dataset.examId, stored = await ExamStore.readSavedMetadata(id), source = await ExamStore.getDocument(id), probe = { ...stored.exam, id: crypto.randomUUID(), title: 'Test source à réessayer' };
     const original = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (...args) { if (this.name === 'documents') throw new DOMException('Quota test', 'QuotaExceededError'); return original.apply(this, args); };
     let failed = false; try { await ExamStore.save(probe, source); } catch { failed = true; }
@@ -138,22 +136,22 @@ async function main() {
   await manualQuestion(1, 0, [true, true]); await page.waitForFunction(() => document.getElementById('saveStatus').dataset.state === 'memory'); const emergency = await csv('memory.csv'); assert.equal(records(emergency.rows)[0]['Note totale'], '5');
   const dialogPromise = page.waitForEvent('dialog'), navigation = page.goto('about:blank', { timeout: 3000 }).catch(() => null); const dialog = await dialogPromise; assert.equal(dialog.type(), 'beforeunload'); await dialog.dismiss(); await navigation;
   assert.equal(await page.locator('#resultsView').isVisible(), true);
-  await page.evaluate(() => { IDBObjectStore.prototype.put = window.savedPut; }); await page.locator('#saveNow').click(); await idle(); await saved(); assert.match(await verify(), /Sauvegarde locale vérifiée/);
+  await page.evaluate(() => { IDBObjectStore.prototype.put = window.savedPut; }); await manualQuestion(1, 0, [true, true]); await idle(); await saved();
   await page.reload(); await idle(); assert.match(await row(1).locator('.result-total').innerText(), /^5 \/ 5/);
   checked('Échec de sauvegarde : CSV de secours disponible, fermeture prévenue, relance des écritures puis restauration des dernières notes');
   const tampered = await backup('before-tamper.json');
   await page.evaluate(async () => {
-    const id = document.querySelector('.exam-navigation button.active').dataset.examId, batch = ExamStore.listBatches(id)[0], source = await ExamStore.readSavedDocument(batch.id, true);
+    const id = document.getElementById('editorView').dataset.examId, batch = ExamStore.listBatches(id)[0], source = await ExamStore.readSavedDocument(batch.id, true);
     const db = await new Promise(resolve => { const r = indexedDB.open('copies-exams'); r.onsuccess = () => resolve(r.result); });
     await new Promise((resolve, reject) => { const tx = db.transaction('batchDocuments', 'readwrite'); tx.objectStore('batchDocuments').put({ ...source, bytes: new Uint8Array([1, 2, 3]) }, batch.id); tx.oncomplete = resolve; tx.onerror = reject; }); db.close();
   });
-  assert.match(await verify(), /Vérification non aboutie.*absent ou différent/);
   // On a fresh browser session there is no healthy in-memory PDF to export.
   // Never label a JSON containing damaged source bytes as a valid backup.
-  await page.reload(); await idle(); await page.locator('#exportExam').click(); await idle();
+  await page.reload(); await idle(); const damagedId = await page.locator('#editorView').getAttribute('data-exam-id'); await library(); await page.locator(`.exam-card[data-exam-id="${damagedId}"] .exam-export`).click(); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
   assert.match(await page.locator('#notice').innerText(), /Export impossible.*différent de l’original/);
+  await page.locator(`.exam-card[data-exam-id="${damagedId}"] .exam-card-open`).click(); await idle(); await results();
   const intactNotes = await csv('notes-with-damaged-pdf.csv'); assert.equal(records(intactNotes.rows)[0]['Note totale'], '5');
-  await library(); await importFile(tampered.file); await results(); await saved(); assert.match(await verify(), /Sauvegarde locale vérifiée/);
+  await library(); await importFile(tampered.file); await results(); await saved();
   checked('PDF altéré détecté, export JSON endommagé refusé ; CSV des notes préservé et restauration d’une sauvegarde antérieure opérationnelle');
   const namedFixture = structuredClone(tampered.data), namedCopies = namedFixture.batches[0].batch.copies;
   namedCopies[0].identity.assignment.sourceKey += ':ancien-cadrage';
@@ -187,10 +185,10 @@ async function main() {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await page.screenshot({ path: path.join(output, 'results-mobile.png'), fullPage: true });
   checked('Tableau défilant et exports accessibles sur écran de 390 pixels sans débordement de la page');
   await context.close(); await launch(path.join(temporary, 'memory'), true); await importFile(tampered.file); await results();
-  assert.match(await page.locator('#resultsStorageState').innerText(), /mémoire/); const fallback = await csv('fallback.csv'); assert.equal(records(fallback.rows)[0]['Note totale'], '5'); assert.match(await verify(), /Vérification non aboutie.*mémoire/);
+  assert.match(await page.locator('#saveStatus').textContent(), /mémoire/); const fallback = await csv('fallback.csv'); assert.equal(records(fallback.rows)[0]['Note totale'], '5');
   const memoryBackup = await backup('fallback.json'); assert.equal(memoryBackup.data.batches.length, 2); assert.equal(memoryBackup.data.batches[0].document.bytes, scans.toString('base64'));
   checked('IndexedDB refusé : consultation, CSV et sauvegarde JSON complets en mémoire ; absence de faux statut enregistré');
   assert.deepEqual(errors, []); assert.deepEqual(requests, []);
-  checked('Aucun appel HTTP pendant la consultation, les exports ou la vérification locale');
+  checked('Aucun appel HTTP pendant la consultation et les exports');
 }
-main().then(async () => { await context?.close(); await fs.writeFile(path.join(output, 'results-verification.json'), JSON.stringify(report, null, 2)); await fs.rm(path.join(output, 'results-failure.png'), { force: true }); await fs.rm(temporary, { recursive: true, force: true }); console.log('Vérification étape 6 terminée.'); }).catch(async error => { console.error(error); if (page) { console.error('État:', await page.locator('#notice').innerText().catch(() => ''), await page.locator('#resultsNotice').innerText().catch(() => ''), await page.locator('#savedVerificationStatus').innerText().catch(() => '')); await page.screenshot({ path: path.join(output, 'results-failure.png'), fullPage: true }).catch(() => {}); } await context?.close(); if (temporary) await fs.rm(temporary, { recursive: true, force: true }); process.exitCode = 1; });
+main().then(async () => { await context?.close(); await fs.writeFile(path.join(output, 'results-verification.json'), JSON.stringify(report, null, 2)); await fs.rm(path.join(output, 'results-failure.png'), { force: true }); await fs.rm(temporary, { recursive: true, force: true }); console.log('Vérification étape 6 terminée.'); }).catch(async error => { console.error(error); if (page) { console.error('État:', await page.locator('#notice').innerText().catch(() => ''), await page.locator('#resultsNotice').innerText().catch(() => '')); await page.screenshot({ path: path.join(output, 'results-failure.png'), fullPage: true }).catch(() => {}); } await context?.close(); if (temporary) await fs.rm(temporary, { recursive: true, force: true }); process.exitCode = 1; });

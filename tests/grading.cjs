@@ -1,3 +1,4 @@
+const { downloadExamBackup } = require('./exam-backup.cjs');
 /* Local file:// integration. Never read or use the personal API configuration.
    All HTTP traffic is intercepted; every model response below is a fixture. */
 const assert = require('node:assert/strict');
@@ -32,10 +33,10 @@ async function saved() { await page.waitForFunction(() => document.getElementByI
 async function readyRow(n) { await row(n).scrollIntoViewIfNeeded(); await page.waitForFunction(n => document.querySelector(`.grading-row[data-copy-number="${n}"]`)?.dataset.loaded === 'true', n); }
 async function grading() { await page.locator('#gradingTab').click(); await idle(); }
 async function choose(index) { const id = await page.locator('#gradingQuestion option').nth(index).getAttribute('value'); await page.locator('#gradingQuestion').selectOption(id); await saved(); }
-async function state() { return page.evaluate(() => ExamStore.listBatches(document.querySelector('.exam-navigation button.active').dataset.examId)); }
+async function state() { return page.evaluate(() => ExamStore.listBatches(document.getElementById('editorView').dataset.examId)); }
 async function library() { await page.locator('#libraryButton').click(); await page.waitForFunction(() => !document.getElementById('libraryView').hidden && !document.getElementById('importBackupButton').disabled); }
 async function importFile(file) { await page.locator('#backupInput').setInputFiles(file); await page.waitForFunction(() => !document.getElementById('editorView').hidden && !document.getElementById('gradingTab').disabled); }
-async function backup(name) { const event = page.waitForEvent('download'); await page.locator('#exportExam').click(); const download = await event; const file = path.join(temporary, name); await download.saveAs(file); await idle(); return { file, data: JSON.parse(await fs.readFile(file, 'utf8')) }; }
+async function backup(name) { const download = await downloadExamBackup(page); const file = path.join(temporary, name); await download.saveAs(file); await idle(); return { file, data: JSON.parse(await fs.readFile(file, 'utf8')) }; }
 async function manual(n, checked, comment) { await readyRow(n); await row(n).locator('[data-grade-action="edit"]').click(); for (const [i, value] of checked.entries()) await page.locator('#gradeCriterionChoices input').nth(i).setChecked(value); if (comment !== undefined) await page.locator('#gradeComment').fill(comment); await page.locator('#saveGradeEdit').click(); await idle(); await saved(); }
 async function checkImageZoom(n, screenshot) {
   await readyRow(n);
@@ -56,7 +57,7 @@ async function checkImageZoom(n, screenshot) {
     await page.locator('#gradeImageMinus').click(); await image.evaluate(n => n.decode());
   }
   const expected = await page.evaluate(async ({ n, questionId }) => {
-    const examId = document.querySelector('.exam-navigation button.active').dataset.examId;
+    const examId = document.getElementById('editorView').dataset.examId;
     const { exam } = await ExamStore.readSavedMetadata(examId), batch = ExamStore.listBatches(examId)[0], copy = batch.copies[n - 1];
     const q = exam.questions.find(q => q.id === questionId), ctx = GradingCore.context(exam, batch, copy, q);
     const pdf = await BatchPDF.open(await ExamStore.getBatchDocument(batch.id));
@@ -96,7 +97,7 @@ async function launch(gradingReasoningEffort, gradingConcurrency) {
     await route.fulfill({ json: next.payload || { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: next.invalid || JSON.stringify(next.result || next) }] }] } }).catch(() => {});
   });
   page = context.pages()[0] || await context.newPage(); page.on('pageerror', e => errors.push(e.message));
-  await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+  await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
 }
 async function main() {
   temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'copies-grading-')); await fs.mkdir(output, { recursive: true }); await launch(); report.browser = context.browser().version();
@@ -146,7 +147,7 @@ async function main() {
   await page.getByRole('button', { name: 'Enregistrer les réglages', exact: true }).click();
   await page.locator('#settingsDialog').waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => ExamStore.getSetting('gradingReasoningEffort')), 'high');
-  await page.reload(); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+  await page.reload(); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
   await page.locator('#settingsButton').click();
   assert.equal(await page.locator('#gradingReasoningEffort').inputValue(), 'high');
   assert.equal(await page.locator('#gradingConcurrency').inputValue(), '5');
@@ -309,14 +310,14 @@ async function main() {
   await page.locator('.identity-row').first().locator('.identity-name-input').fill('AliceSentinelle Nom rectifié'); await page.locator('.identity-row').first().locator('.identity-name-input').press('Enter'); await idle(); await saved(); await grading(); await choose(1);
   assert.equal(JSON.stringify((await state())[0].copies.map(c => c.grades)), gradesBeforeName); assert.match(await page.locator('#gradingSummary').innerText(), /^4 \/ 4/);
   checked('Modification d’identité : toutes les notes et justifications restent intactes entre les espaces de travail');
-  const calls = requests.length; await page.locator('#gradingSettings').click(); await page.locator('#apiKey').fill(''); await page.locator('#settingsForm button[type="submit"]').click();
+  const calls = requests.length; await page.locator('#settingsButton').click(); await page.locator('#apiKey').fill(''); await page.locator('#settingsForm button[type="submit"]').click();
   await page.locator('#rerunGrading').click(); await page.locator('#confirmAccept').click(); await page.locator('#settingsDialog').waitFor({ state: 'visible' }); await page.locator('[data-close="settingsDialog"]').click();
   await manual(1, [false]); assert.equal(requests.length, calls);
   checked('Sans clé : notation et justification manuelles avec préremplissage par la réponse attendue, aucun appel réseau');
   await page.evaluate(() => { window.savedPut = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...args) { if (this.name === 'batches') throw new DOMException('Quota test', 'QuotaExceededError'); return window.savedPut.apply(this, args); }; });
   await readyRow(1); await row(1).locator('[data-grade-action="edit"]').click(); await page.locator('#gradeCriterionChoices input').first().check(); await page.locator('#saveGradeEdit').click(); await idle(); await page.waitForFunction(() => document.getElementById('saveStatus').dataset.state === 'memory');
   const memory = await backup('notes-memory.json'); const q2id = memory.data.exam.questions[1].id; assert.equal(memory.data.batches[0].batch.copies[0].grades[q2id].manual.score, 3);
-  await page.evaluate(() => { IDBObjectStore.prototype.put = window.savedPut; }); await manual(1, [false]); assert.match(await page.locator('#gradingNotice').innerText(), /Sauvegarde rétablie/);
+  await page.evaluate(() => { IDBObjectStore.prototype.put = window.savedPut; }); await manual(1, [false]); assert.equal(await page.evaluate(async questionId => { const saved = await ExamStore.readSavedMetadata(document.getElementById('editorView').dataset.examId); return saved.batches[0].copies[0].grades[questionId].manual.score; }, q2id), 0);
   checked('Échec d’écriture : notes exportables en mémoire ; sauvegarde rétablie sans perte');
   assert.equal(await checkImageZoom(1, 'grading-image-page-2'), 2);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -326,7 +327,7 @@ async function main() {
   await page.screenshot({ path: path.join(output, 'grading-desktop.png'), fullPage: true }); await page.setViewportSize({ width: 390, height: 950 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await page.screenshot({ path: path.join(output, 'grading-mobile.png'), fullPage: true }); await page.setViewportSize({ width: 1600, height: 1100 });
   checked('Agrandissement cadré sur la question, dézoom révélant les alentours jusqu’à toute la bonne page, retour au cadrage initial et affichage mobile sans débordement ni modification des notes');
-  await page.locator('#gradingSettings').click(); await page.locator('#apiKey').fill(fakeKey); await page.locator('#gradingConcurrency').fill('1'); await page.locator('#settingsForm button[type="submit"]').click();
+  await page.locator('#settingsButton').click(); await page.locator('#apiKey').fill(fakeKey); await page.locator('#gradingConcurrency').fill('1'); await page.locator('#settingsForm button[type="submit"]').click();
   await library(); await importFile(fixtureFile); await grading(); responses.push(result([1.5, .5]), { status: 429 });
   let start = requests.length; await page.locator('#runGrading').click(); await idle(); await saved(); assert.equal(requests.length - start, 2); assert.match(await page.locator('#gradingNotice').innerText(), /Quota/); assert.match(await page.locator('#runGrading').innerText(), /3 copie/);
   responses.push({ result: result([1.5, .5]), delay: 5000 }); const inflight = page.waitForRequest('https://api.openai.com/v1/responses'); await page.locator('#runGrading').click();

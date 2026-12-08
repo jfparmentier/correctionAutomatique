@@ -19,6 +19,7 @@
   let pdfExportBusy = false, pdfExportController = null;
   let saveTimer, queue = Promise.resolve(), revision = 0, confirmResolve = null;
   let lastSavedRevision = 0;
+  let stepProgress = {}, progressExamId = null, progressTimer, progressVersion = 0;
   let key = typeof config.apiKey === 'string' ? config.apiKey : '';
   let models = { analysis: config.models?.analysis || 'gpt-5.4' };
   const validReasoningEffort = value => ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value);
@@ -28,7 +29,7 @@
   const dirtyDocuments = new Map();
   const batches = new BatchWorkspace({
     store, busy: value => { batchBusy = value; sync(); },
-    changed: () => { if (current) { Object.assign(current, store.batchCounts(current.id)); change(); $('copiesTabCount').textContent = current.copyCount || 0; } },
+    changed: () => { if (current) { Object.assign(current, store.batchCounts(current.id)); change(); } },
     status: saveStatus, confirm: confirmAction, export: id => { void exportExam(id); }
   });
   const identities = new IdentityWorkspace({
@@ -43,7 +44,7 @@
     openCopy: (batchId, copyId, page, zoneId) => { void showIdentityCopy(batchId, copyId, page, zoneId); }
   });
   const results = new ResultsWorkspace({
-    store, download, backup: () => { void exportExam(); }, verify: verifySavedExam,
+    store, download,
     exportPDF: exportAnnotatedPDF, cancelPDF: () => { results.pdfCancelled = true; pdfExportController?.abort(); $('pdfExportStatus').textContent = 'Annulation de l’export PDF…'; results.sync(); },
     identity: (batchId, copyId) => { void showResultTarget('identities', batchId, copyId); },
     question: (id, batchId, copyId) => { void showResultTarget('grading', batchId, copyId, id); }
@@ -73,7 +74,7 @@
     }
     $('saveStatus').textContent = text; $('saveStatus').dataset.state = state; $('saveStatus').classList.toggle('error', state === 'error' || state === 'memory');
   }
-  function memoryStatus() { saveStatus('En mémoire · exportez cet examen', 'memory'); $('storageFootnote').textContent = 'La sauvegarde automatique est indisponible. Exportez chaque examen avant de fermer cette fenêtre.'; }
+  function memoryStatus() { saveStatus('En mémoire · exportez cet examen', 'memory'); }
   function change() {
     if (!current) return;
     notice();
@@ -81,7 +82,7 @@
     clearTimeout(saveTimer);
     if (store.persistent) { saveStatus('Sauvegarde en cours…', 'saving'); saveTimer = setTimeout(() => { void flush(); }, 180); }
     else { memoryStatus(); void store.save(current, dirtyDocuments.get(current.id)); }
-    renderStats(); renderNavigation();
+    renderStats(); scheduleProgress();
   }
   async function flush() {
     clearTimeout(saveTimer);
@@ -105,14 +106,14 @@
   function sync() {
     const disabled = locked || generating || batchBusy || identityBusy || gradingBusy;
     const hasDocument = !!(pdf && current);
-    for (const id of ['newExamButton', 'firstExamButton', 'importBackupButton', 'settingsButton', 'libraryButton', 'breadcrumbHome', 'importButton', 'emptyImportButton', 'exportExam', 'saveNow', 'examTitle', 'pdfInput', 'backupInput']) $(id).disabled = disabled;
-    $('configurationTab').disabled = disabled; $('batchesTab').disabled = disabled; $('identitiesTab').disabled = disabled; $('gradingTab').disabled = disabled;
+    for (const id of ['firstExamButton', 'createExamCard', 'importBackupButton', 'settingsButton', 'libraryButton', 'importButton', 'emptyImportButton', 'examTitle', 'pdfInput', 'backupInput']) $(id).disabled = disabled;
+    for (const button of document.querySelectorAll('[data-exam-step]')) button.disabled = disabled || !current;
     batches.externalBusy = locked || generating || identityBusy || gradingBusy; batches.sync();
     identities.externalBusy = locked || generating || batchBusy || gradingBusy; identities.sync();
     grading.externalBusy = locked || generating || batchBusy || identityBusy; grading.sync();
-    $('resultsTab').disabled = disabled; results.externalBusy = disabled; results.sync();
-    for (const element of document.querySelectorAll('.exam-navigation button,.exam-card button,#questionForm input,#questionForm textarea,#questionForm button,#regionDetails input,#clearSelection,#redrawName')) element.disabled = disabled;
-    for (const id of ['toolSelect', 'toolName', 'toolQuestion', 'zoomIn', 'zoomOut', 'fitPage']) $(id).disabled = disabled || !hasDocument;
+    results.externalBusy = disabled; results.sync();
+    for (const element of document.querySelectorAll('.exam-card button,.zone-item,#questionForm input,#questionForm textarea,#questionForm button')) element.disabled = disabled;
+    for (const id of ['addQuestion', 'zoomIn', 'zoomOut', 'fitPage']) $(id).disabled = disabled || !hasDocument;
     $('previousPage').disabled = disabled || !hasDocument || current.page <= 1;
     $('nextPage').disabled = disabled || !hasDocument || current.page >= pdf.numPages;
     $('selectionLayer').classList.toggle('busy', disabled);
@@ -123,23 +124,44 @@
     $('addCriterion').disabled = disabled || !q || q.criteria.length >= 100;
     $('cancelGeneration').hidden = !generating;
     $('cancelGeneration').disabled = false;
-    for (const [id, mode] of [['toolSelect', 'select'], ['toolName', 'name'], ['toolQuestion', 'question']]) $(id).setAttribute('aria-pressed', tool === mode);
+    $('addQuestion').setAttribute('aria-pressed', tool === 'question');
     $('selectionLayer').dataset.mode = tool;
     $('toolHint').textContent = !pdf ? 'Importez votre feuille réponse pour définir les zones.' : tool === 'name' ? 'Tracez le cadre contenant le prénom et le nom de l’étudiant.' : tool === 'question' ? 'Tracez une zone de réponse pour créer une nouvelle question.' : tool === 'redraw' ? 'Tracez la nouvelle zone de réponse de cette question sur la page.' : 'Cliquez sur une zone pour la configurer. Déplacez le cadre ou ajustez ses coins.';
+    renderNavigation();
   }
   function renderNavigation() {
-    $('examCount').textContent = exams.length;
-    $('examNavigation').replaceChildren();
-    for (const exam of exams) {
-      const button = node('button', current?.id === exam.id ? 'active' : '', exam.title);
-      button.type = 'button'; button.dataset.examId = exam.id;
-      button.addEventListener('click', () => { void openExam(exam.id); });
-      $('examNavigation').append(button);
+    $('sidebarExam').hidden = !current;
+    resizeExamTitle();
+    for (const button of document.querySelectorAll('[data-exam-step]')) {
+      const active = !!current && button.dataset.examStep === (current.activeTab || 'configuration');
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active);
+      const completed = !!current && (button.dataset.examStep === 'configuration' ? ready(current) : progressExamId === current.id && !!stepProgress[button.dataset.examStep]);
+      button.dataset.complete = String(completed); button.querySelector('.step-check').hidden = !completed;
+      const label = button.firstElementChild.textContent;
+      button.setAttribute('aria-label', `${label}${completed ? ' — étape validée' : ''}`);
     }
+  }
+  function scheduleProgress() {
+    const version = ++progressVersion; clearTimeout(progressTimer);
+    if (!current) return;
+    progressTimer = setTimeout(async () => {
+      const exam = structuredClone(current), batches = structuredClone(store.listBatches(exam.id));
+      try {
+        const report = await ResultsCore.build(exam, batches);
+        if (version !== progressVersion || current?.id !== exam.id) return;
+        stepProgress = report.progress; progressExamId = exam.id; renderNavigation();
+      } catch { if (version === progressVersion) { stepProgress = {}; progressExamId = exam.id; renderNavigation(); } }
+    }, 100);
+  }
+  function resizeExamTitle() {
+    if (!current) return;
+    const title = $('examTitle'); title.style.height = 'auto'; title.style.height = `${title.scrollHeight + 2}px`;
   }
   function renderLibrary() {
     $('libraryEmpty').hidden = exams.length > 0;
-    $('examGrid').replaceChildren();
+    const createCard = $('createExamCard');
+    $('examGrid').replaceChildren(createCard);
     for (const exam of [...exams].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
       const card = node('article', 'exam-card'); card.dataset.examId = exam.id;
       const open = node('button', 'exam-card-open'); open.type = 'button';
@@ -162,9 +184,9 @@
       remove.title = 'Supprimer l’examen';
       remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/></svg>';
       remove.addEventListener('click', () => { void deleteExam(exam.id); });
-      actions.append(duplicate, backup, remove); card.append(open, actions); $('examGrid').append(card);
+      actions.append(duplicate, backup, remove); card.append(open, actions); $('examGrid').insertBefore(card, createCard);
     }
-    renderNavigation(); sync();
+    sync();
   }
   async function duplicateExam(id) {
     if (locked || generating || batchBusy || identityBusy || gradingBusy) return;
@@ -208,13 +230,9 @@
   }
   function renderStats() {
     if (!current) return;
-    $('breadcrumbTitle').textContent = current.title;
-    $('questionCount').textContent = `${current.questions.length} question${current.questions.length > 1 ? 's' : ''}`;
-    $('copiesTabCount').textContent = current.copyCount || 0;
-    $('examSummary').textContent = `${current.questions.length} question${current.questions.length > 1 ? 's' : ''} · ${number(current.questions.reduce((sum, q) => sum + (q.maxPoints || 0), 0))} points au total`;
+    const totalPoints = current.questions.reduce((sum, q) => sum + (q.maxPoints || 0), 0);
+    $('questionCount').textContent = `${current.questions.length} question${current.questions.length > 1 ? 's' : ''} - ${number(totalPoints)} point${totalPoints > 1 ? 's' : ''}`;
     const complete = ready(current);
-    $('examReadiness').textContent = complete ? 'Prêt pour les copies' : 'Configuration incomplète';
-    $('examReadiness').classList.toggle('ready', complete);
     const missing = [];
     if (!current.template) missing.push('importer une feuille réponse');
     if (!current.nameRegion) missing.push('définir la zone Prénom Nom');
@@ -319,13 +337,13 @@
       const oldPdf = pdf; pdf = prepared?.pdf || null; current = candidate; documentData = data || null;
       if (oldPdf) void oldPdf.destroy();
       current.page = prepared?.page || 1; selection = null; tool = 'select';
-      $('libraryView').hidden = true; $('editorView').hidden = false; $('editorBreadcrumb').hidden = false;
+      $('libraryView').hidden = true; $('editorView').hidden = false; $('editorView').dataset.examId = current.id;
       $('examTitle').value = current.title;
       $('documentName').textContent = current.template?.name || 'Aucun PDF importé';
       $('importButton').textContent = pdf ? 'Remplacer le PDF' : 'Importer un PDF';
       $('emptyDocument').hidden = !!pdf; $('paper').hidden = !pdf;
       if (prepared) applyRendered(prepared.rendered);
-      paperSize(); renderStats(); renderConfiguration(); renderNavigation();
+      paperSize(); renderStats(); renderConfiguration(); scheduleProgress();
       await applyTab(['copies', 'identities', 'grading', 'results'].includes(current.activeTab) ? current.activeTab : 'configuration');
       if (store.persistent) saveStatus('Examen chargé'); else memoryStatus();
       await store.setSetting('activeExamId', id); notice();
@@ -335,9 +353,9 @@
   async function showLibrary() {
     if (locked || generating || batchBusy || identityBusy || gradingBusy) return;
     locked = true; sync(); await batches.close(); await identities.close(); await grading.close(); results.close(); await flush();
-    current = null; documentData = null; selection = null;
+    current = null; documentData = null; selection = null; clearTimeout(progressTimer); progressVersion++; stepProgress = {}; progressExamId = null;
     if (pdf) void pdf.destroy(); pdf = null;
-    $('editorView').hidden = true; $('editorBreadcrumb').hidden = true; $('libraryView').hidden = false;
+    $('editorView').hidden = true; delete $('editorView').dataset.examId; $('libraryView').hidden = false;
     try { await store.setSetting('activeExamId', null); } catch { notice('La préférence d’affichage n’a pas pu être sauvegardée.', true); }
     locked = false; renderLibrary();
   }
@@ -399,8 +417,7 @@
     $('regionDetails').hidden = !visible;
     if (!visible) { $('cropImage').removeAttribute('src'); return; }
     const canvas = cropRegion($('pdfCanvas'), region);
-    $('cropImage').src = canvas.toDataURL('image/png'); $('cropDimensions').textContent = `${canvas.width} × ${canvas.height} px · page ${region.page}`;
-    for (const [id, name] of [['regionX', 'x'], ['regionY', 'y'], ['regionW', 'w'], ['regionH', 'h']]) $(id).value = (region[name] * 100).toFixed(1);
+    $('cropImage').src = canvas.toDataURL('image/png');
   }
   function commitRegion(region, drawing = false) {
     if (drawing && tool === 'question' && region) {
@@ -454,12 +471,6 @@
     const box = $('selectionLayer').getBoundingClientRect(), step = event.shiftKey ? 10 : 1;
     commitRegion({ ...region, x: clamp(region.x + vector[0] * step / box.width, 0, 1 - region.w), y: clamp(region.y + vector[1] * step / box.height, 0, 1 - region.h) });
   });
-  for (const id of ['regionX', 'regionY', 'regionW', 'regionH']) $(id).addEventListener('change', () => {
-    const values = ['regionX', 'regionY', 'regionW', 'regionH'].map(id => $(id).valueAsNumber / 100);
-    if (!values.every(Number.isFinite)) { updateCrop(); return; }
-    let [x, y, w, h] = values; w = clamp(w, 0.001, 1); h = clamp(h, 0.001, 1); x = clamp(x, 0, 1 - w); y = clamp(y, 0, 1 - h);
-    commitRegion({ page: current.page, x, y, w, h });
-  });
   async function confirmAction(title, message, label) {
     $('confirmTitle').textContent = title; $('confirmMessage').textContent = message; $('confirmAccept').textContent = label;
     $('confirmDialog').showModal(); return new Promise(resolve => { confirmResolve = resolve; });
@@ -482,7 +493,7 @@
       current.nameRegion = null; current.questions.forEach(q => { q.region = null; }); selection = null; tool = 'name';
       applyRendered(prepared.rendered); $('emptyDocument').hidden = true; $('paper').hidden = false;
       $('documentName').textContent = data.name; $('importButton').textContent = 'Remplacer le PDF';
-      paperSize(); renderConfiguration(); change(); await flush(); notice('Feuille réponse importée. Définissez maintenant la zone Prénom Nom.');
+      paperSize(); renderConfiguration(); change(); await flush();
     } catch (error) { notice(`Import impossible : ${error.message}`, true); }
     finally { locked = false; $('renderProgress').hidden = true; sync(); }
   }
@@ -525,56 +536,20 @@
   function bytesToBase64(bytes) { const parts = []; for (let i = 0; i < bytes.length; i += 32768) parts.push(String.fromCharCode(...bytes.subarray(i, i + 32768))); return btoa(parts.join('')); }
   function download(blob, name) { const url = URL.createObjectURL(blob), a = node('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000); }
   async function flushAll() { await batches.flush(); await identities.flush(); await grading.flush(); await flush(); }
-  async function exportAnnotatedPDF(batchId) {
+  async function exportAnnotatedPDF() {
     if (!current || locked || generating || batchBusy || identityBusy || gradingBusy) return;
     locked = true; pdfExportBusy = true; results.exportingPDF = true; results.pdfCancelled = false; pdfExportController = new AbortController(); sync();
     $('pdfExportStatus').textContent = 'Préparation de l’export PDF…';
     try {
       await flushAll();
-      const selected = store.listBatches(current.id).filter(b => !batchId || b.id === batchId);
+      const selected = store.listBatches(current.id);
       const options = { exam: structuredClone(current), batches: structuredClone(selected), loadSource: id => store.getBatchDocument(id), signal: pdfExportController.signal, onProgress: text => { $('pdfExportStatus').textContent = text; } };
       const output = await AnnotatedPDF.create(options);
       if (pdfExportController.signal.aborted) throw new DOMException('Export annulé.', 'AbortError');
-      download(new Blob([output.bytes], { type: 'application/pdf' }), AnnotatedPDF.filename(current.title, batchId ? selected[0].title : 'tous_les_lots'));
+      download(new Blob([output.bytes], { type: 'application/pdf' }), AnnotatedPDF.filename(current.title, 'tous_les_lots'));
       $('pdfExportStatus').textContent = `PDF exporté : ${output.pageCount} page(s), ${selected.length} lot(s).${output.incomplete ? ` ${output.incomplete} copie(s) à compléter : les notes ou identités manquantes sont signalées dans les annotations.` : ''}`;
     } catch (error) { $('pdfExportStatus').textContent = error.name === 'AbortError' ? 'Export PDF annulé. Aucun fichier créé.' : `Export PDF impossible : ${error.message}`; }
     finally { pdfExportController = null; pdfExportBusy = false; results.exportingPDF = false; locked = false; sync(); }
-  }
-  async function saveNow() {
-    if (!current || locked || generating || batchBusy || identityBusy || gradingBusy) return;
-    locked = true; sync();
-    try {
-      await flushAll(); await store.retryExam(current.id);
-      lastSavedRevision = revision; dirtyDocuments.delete(current.id); batches.dirty = false;
-      batches.saveError = identities.saveError = grading.saveError = false;
-      saveStatus('Examen et copies enregistrés'); notice('La configuration, les PDF, les attributions et les corrections sont enregistrés dans ce navigateur.');
-    } catch (error) { memoryStatus(); notice(error.message, true); }
-    finally { locked = false; sync(); }
-  }
-  async function verifySavedExam() {
-    if (!current || locked || generating || batchBusy || identityBusy || gradingBusy) return;
-    locked = true; results.auditing = true; results.cancelled = false; sync();
-    $('savedVerificationStatus').textContent = 'Vérification de la sauvegarde locale…';
-    try {
-      await flushAll();
-      if (!store.persistent || store.hasUnsaved(current.id)) throw new Error('Des données restent en mémoire. Utilisez Sauvegarder maintenant ou exportez une sauvegarde JSON.');
-      const saved = await store.readSavedMetadata(current.id), expected = store.listBatches(current.id);
-      if (JSON.stringify(saved.exam) !== JSON.stringify(current) || JSON.stringify(saved.batches) !== JSON.stringify(expected)) throw new Error('Les données enregistrées diffèrent des données en mémoire. Sauvegardez à nouveau puis recommencez.');
-      const files = [];
-      if (current.template) files.push({ id: current.id, batch: false, name: current.template.name, pages: current.template.pageCount, hash: await BatchPDF.hash(documentData.bytes) });
-      for (const batch of expected) files.push({ id: batch.id, batch: true, name: batch.sourceName, pages: batch.pageCount, hash: batch.hash });
-      for (const [index, file] of files.entries()) {
-        if (results.cancelled) break;
-        $('savedVerificationStatus').textContent = `Vérification du PDF ${index + 1} / ${files.length} : ${file.name}`;
-        const source = await store.readSavedDocument(file.id, file.batch);
-        if (!source || !(source.bytes instanceof Uint8Array) || source.name !== file.name || await BatchPDF.hash(source.bytes) !== file.hash) throw new Error(`Le PDF enregistré « ${file.name} » est absent ou différent. Restaurez une sauvegarde JSON antérieure ; les notes restent exportables en CSV.`);
-        let checkedPdf;
-        try { checkedPdf = await BatchPDF.open(source); if (checkedPdf.numPages !== file.pages) throw new Error(`Le nombre de pages du PDF « ${file.name} » est incohérent.`); }
-        finally { if (checkedPdf) await checkedPdf.destroy(); }
-      }
-      $('savedVerificationStatus').textContent = results.cancelled ? 'Vérification annulée. Les données sont conservées.' : `Sauvegarde locale vérifiée à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} : ${files.length} PDF, ${expected.length} lot(s), ${expected.reduce((n, b) => n + b.copies.length, 0)} copie(s). Les fichiers, les attributions et les corrections enregistrés correspondent aux données en mémoire.`;
-    } catch (error) { $('savedVerificationStatus').textContent = `Vérification non aboutie : ${error.message}`; }
-    finally { results.auditing = false; locked = false; sync(); }
   }
   async function exportExam(batchId, examId = current?.id) {
     const exam = exams.find(exam => exam.id === examId);
@@ -700,9 +675,9 @@
     catch (error) { notice(`Création impossible : ${error.message}`, true); }
     finally { locked = false; $('createExamSubmit').disabled = false; sync(); }
   });
-  for (const id of ['newExamButton', 'firstExamButton']) $(id).addEventListener('click', () => { $('newExamTitle').value = ''; $('createDialog').showModal(); });
+  for (const id of ['firstExamButton', 'createExamCard']) $(id).addEventListener('click', () => { $('newExamTitle').value = ''; $('createDialog').showModal(); });
   for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => $(button.dataset.close).close());
-  for (const id of ['libraryButton', 'breadcrumbHome']) $(id).addEventListener('click', () => { void showLibrary(); });
+  $('libraryButton').addEventListener('click', () => { void showLibrary(); });
   $('settingsButton').addEventListener('click', openSettings);
   $('settingsForm').addEventListener('submit', async event => {
     event.preventDefault();
@@ -714,8 +689,8 @@
     $('settingsDialog').close();
     sync();
   });
-  $('examTitle').addEventListener('input', () => { if ($('examTitle').value.trim()) { current.title = $('examTitle').value.trim(); change(); } });
-  $('examTitle').addEventListener('blur', () => { $('examTitle').value = current?.title || ''; });
+  $('examTitle').addEventListener('input', () => { resizeExamTitle(); if (current && $('examTitle').value.trim()) { current.title = $('examTitle').value.trim(); change(); } });
+  $('examTitle').addEventListener('blur', () => { $('examTitle').value = current?.title || ''; resizeExamTitle(); });
   for (const [id, field] of [['questionTitle', 'title'], ['statement', 'statement'], ['expectedAnswer', 'expectedAnswer'], ['maxPoints', 'maxPoints']]) $(id).addEventListener('input', () => {
     const q = question(); if (!q) return;
     q[field] = field === 'maxPoints' ? Number.isFinite($(id).valueAsNumber) && $(id).valueAsNumber >= 0 && $(id).valueAsNumber <= 10000 ? $(id).valueAsNumber : null : $(id).value;
@@ -723,14 +698,14 @@
   });
   $('questionForm').addEventListener('submit', event => event.preventDefault());
   $('addCriterion').addEventListener('click', () => { const q = question(); if (!q || q.criteria.length >= 100) return; q.criteria.push({ id: uid(), description: '', points: 0 }); clearProposal(); renderCriteria(); change(); sync(); });
-  $('toolSelect').addEventListener('click', () => setTool('select')); $('toolName').addEventListener('click', () => setTool('name')); $('toolQuestion').addEventListener('click', () => setTool('question')); $('redrawName').addEventListener('click', () => setTool('name'));
+  $('addQuestion').addEventListener('click', () => setTool('question'));
   $('previousPage').addEventListener('click', () => { void changePage(current.page - 1); }); $('nextPage').addEventListener('click', () => { void changePage(current.page + 1); });
   for (const [id, delta] of [['zoomIn', 0.15], ['zoomOut', -0.15]]) $(id).addEventListener('click', () => {
     current.zoom = clamp(Math.round(($('paper').getBoundingClientRect().width / naturalWidth + delta) * 100) / 100, 0.25, 2.5); current.fit = false; paperSize(); change();
   });
   $('fitPage').addEventListener('click', () => { current.fit = true; paperSize(); change(); });
+  window.addEventListener('resize', resizeExamTitle);
   new ResizeObserver(() => { if (current?.fit) paperSize(); }).observe($('viewerViewport'));
-  $('clearSelection').addEventListener('click', () => commitRegion(null));
   for (const id of ['importButton', 'emptyImportButton']) $(id).addEventListener('click', () => $('pdfInput').click());
   $('pdfInput').addEventListener('change', event => { const file = event.target.files[0]; event.target.value = ''; void importPdf(file); });
   $('viewerViewport').addEventListener('dragover', event => { event.preventDefault(); if (!locked && !generating) $('viewerViewport').classList.add('dragover'); });
@@ -744,8 +719,6 @@
     q.criteria = proposal.result.criteria.map(c => ({ id: uid(), description: c.description, points: c.points }));
     renderConfiguration(); change(); sync();
   });
-  $('exportExam').addEventListener('click', () => { void exportExam(); });
-  $('saveNow').addEventListener('click', () => { void saveNow(); });
   $('importBackupButton').addEventListener('click', () => $('backupInput').click());
   $('backupInput').addEventListener('change', event => { const file = event.target.files[0]; event.target.value = ''; void importBackup(file); });
   $('deleteQuestion').addEventListener('click', async () => {
@@ -759,9 +732,8 @@
     if (tab !== 'identities') await identities.close();
     if (tab !== 'grading') await grading.close();
     if (tab !== 'results') results.close();
-    $('examHeadingLabel').textContent = tab === 'copies' ? 'COPIES DE L’EXAMEN' : tab === 'identities' ? 'ATTRIBUTION DES COPIES' : tab === 'grading' ? 'CORRECTION DES COPIES' : tab === 'results' ? 'RÉSULTATS DE L’EXAMEN' : 'CONFIGURATION DE L’EXAMEN';
     $('configurationContent').hidden = tab !== 'configuration'; $('batchesView').hidden = tab !== 'copies'; $('identitiesView').hidden = tab !== 'identities'; $('gradingView').hidden = tab !== 'grading'; $('resultsView').hidden = tab !== 'results';
-    for (const [id, value] of [['configurationTab', 'configuration'], ['batchesTab', 'copies'], ['identitiesTab', 'identities'], ['gradingTab', 'grading'], ['resultsTab', 'results']]) { $(id).classList.toggle('active', tab === value); $(id).setAttribute('aria-pressed', tab === value); }
+    current.activeTab = tab; renderNavigation();
     if (tab === 'copies') await batches.show(current); else if (tab === 'identities') await identities.show(current); else if (tab === 'grading') await grading.show(current); else if (tab === 'results') await results.show(current); else paperSize();
   }
   async function showIdentityCopy(batchId, copyId, page, zoneId = 'name') {
@@ -793,10 +765,10 @@
     } catch (error) { notice(error.message, true); }
     finally { locked = false; sync(); }
   }
-  for (const [id, tab] of [['configurationTab', 'configuration'], ['batchesTab', 'copies'], ['identitiesTab', 'identities'], ['gradingTab', 'grading'], ['resultsTab', 'results']]) $(id).addEventListener('click', async () => {
+  for (const button of document.querySelectorAll('[data-exam-step]')) button.addEventListener('click', async () => {
     if (locked || generating || batchBusy || identityBusy || gradingBusy || !current) return;
     locked = true; sync();
-    try { await batches.flush(); await identities.flush(); await grading.flush(); current.activeTab = tab; change(); await applyTab(tab); await flush(); }
+    try { await batches.flush(); await identities.flush(); await grading.flush(); current.activeTab = button.dataset.examStep; change(); await applyTab(current.activeTab); await flush(); }
     catch (error) { notice(error.message, true); }
     finally { locked = false; sync(); }
   });

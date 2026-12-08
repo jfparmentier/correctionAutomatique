@@ -44,7 +44,7 @@ async function main() {
   await context.addInitScript(key => { const cfg = { apiKey: key, models: { recognition: 'gpt-test', analysis: 'gpt-test' } }; Object.defineProperty(window, 'COPIES_CONFIG', { get: () => cfg, set: () => {} }); }, fakeKey);
   await context.route(/^https?:\/\//, route => { requests.push(route.request().url()); return route.abort(); });
   page = context.pages()[0]; page.on('pageerror', e => errors.push(e.message));
-  await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+  await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
   const scans = await fs.readFile(path.join(root, 'exemple/exemple_copies.pdf')), template = await fs.readFile(path.join(root, 'exemple/exemple_feuille_reponse.pdf'));
   const extra = Buffer.from(await page.evaluate(async () => {
     const { PDFDocument, PDFName, PDFNumber, degrees, rgb } = PDFLib, d = await PDFDocument.create();
@@ -98,8 +98,7 @@ async function main() {
   const fixture = { format: 'copies-exam', version: 3, exam, document: { name: 'gabarit.pdf', bytes: template.toString('base64') }, batches: configured.map((batch, i) => ({ batch, document: { name: batch.sourceName, bytes: (i ? extra : scans).toString('base64') } })) };
   const input = path.join(temporary, 'fixture.json'); await fs.writeFile(input, JSON.stringify(fixture)); await page.locator('#backupInput').setInputFiles(input); await idle(); await page.locator('#resultsTab').click(); await idle();
   await page.locator('#resultsSearch').fill('Personne inexistante'); assert.equal(await page.locator('#resultsRows tr').count(), 0);
-  const selected = await page.locator('#pdfExportBatch option').nth(1).getAttribute('value'); await page.locator('#pdfExportBatch').selectOption(selected); assert.match(await page.locator('#pdfExportScope').innerText(), /1 lot.*8 page/);
-  const result = await downloadPDF('pdf-export-example.pdf'), inspected = await inspect(result); assert.equal(inspected.length, 8);
+  const result = await downloadPDF('pdf-export-example.pdf'), inspected = await inspect(result); assert.equal(inspected.length, 16);
   assert.match(inspected[0].text, /Zoé Lecœur 1/); assert.match(inspected[0].text, /Total : 4,5 \/ 5/); assert.match(inspected[0].text, /Note : 1,5 \/ 2/);
   assert.match(inspected[0].text, /(?:^|\n)Commentaire(?:\n|$)/); assert.match(inspected[0].text, /Courbe incorrecte/); assert.doesNotMatch(inspected[0].text, /Commentaire LLM|Axes corrects|Proposition GPT|Signalement GPT/); assert.match(inspected[0].text, /1,5 \/ 1,5 pt/); assert.match(inspected[0].text, /0 \/ 0,5 pt/);
   assert.doesNotMatch(inspected[0].text, /Q2 · Bilan/); assert.match(inspected[1].text, /Q2 · Bilan/); assert.match(inspected[1].text, /Note : 3 \/ 3/); assert.match(inspected[1].text, /ΔU = W \+ Q/); assert.doesNotMatch(inspected[1].text, /Commentaire|Bilan énergétique correct|Signalement|Écriture à vérifier/);
@@ -109,18 +108,19 @@ async function main() {
   assert.match(inspected[4].text, /Note : 0 \/ 2/); assert.match(inspected[4].text, /(?:^|\n)Commentaire(?:\n|$)/); assert.match(inspected[4].text, /Axes absents/); assert.match(inspected[4].text, /Repère absent/);
   assert.match(inspected[6].text, /À revoir · note indisponible/); assert.doesNotMatch(inspected.map(p => p.text).join(''), /COMMENTAIRE_ANCIEN|COMMENTAIRE_MAXIMUM|sk-pdf|Note retenue|Commentaire LLM|Commentaire retenu par|Commentaire de l’enseignant|Manuelle|\(GPT\)|Proposition GPT|Thermodynamique - Test PDF|Lot exemple|feuille \d/);
   const comparison = await compare(scans, result); assert.ok(comparison.every(p => p.changed < .001), JSON.stringify(comparison));
-  checked('Lot d’exemple : huit pages, copie originale inchangée pixel par pixel, noms attribués, rubriques décimales et note sans origine affichée');
+  checked('Export des deux lots : seize pages, copie originale inchangée pixel par pixel, noms attribués, rubriques décimales et note sans origine affichée');
   checked('Note maximale GPT ou manuelle : aucun commentaire ; note inférieure : seul le commentaire enseignant retenu, sinon celui du LLM, y compris pour zéro');
   checked('En-tête simplifié sans nom d’examen, de lot ou compte de pages ; un seul commentaire après acceptation de la proposition GPT');
   checked('Questions réparties sur leurs pages, identité manquante et note périmée signalées, ancien commentaire et clé absents');
-  await page.locator('#pdfExportBatch').selectOption(''); const all = await downloadPDF('pdf-export-all.pdf'), allPages = await inspect(all); assert.equal(allPages.length, 16); assert.match(allPages[8].text, /Q2 · Bilan/); assert.match(allPages[9].text, /Q1 · Diagramme/); assert.match(allPages[15].text, /Page ignorée dans le découpage/);
+  const all = await downloadPDF('pdf-export-all.pdf'), allPages = await inspect(all); assert.equal(allPages.length, 16); assert.match(allPages[8].text, /Q2 · Bilan/); assert.match(allPages[9].text, /Q1 · Diagramme/); assert.match(allPages[15].text, /Page ignorée dans le découpage/);
   checked('Tous les lots concaténés dans l’ordre des sources, filtres CSV ignorés, groupes réordonnés bien associés, page ignorée incluse sans page supplémentaire');
-  await page.locator('#pdfExportBatch').selectOption(await page.locator('#pdfExportBatch option').nth(2).getAttribute('value'));
-  const rotations = await downloadPDF('pdf-export-rotations.pdf'), rotationComparison = await compare(extra, rotations); assert.ok(rotationComparison.every(p => p.changed < .001), JSON.stringify(rotationComparison));
+  const rotations = Buffer.from(await page.evaluate(async data => { const source = await PDFLib.PDFDocument.load(Uint8Array.from(atob(data), c => c.charCodeAt(0))), target = await PDFLib.PDFDocument.create(); const pages = await target.copyPages(source, Array.from({ length: 8 }, (_, i) => i + 8)); pages.forEach(page => target.addPage(page)); return Array.from(await target.save()); }, all.toString('base64')));
+  await fs.writeFile(path.join(output, 'pdf-export-rotations.pdf'), rotations);
+  const rotationComparison = await compare(extra, rotations); assert.ok(rotationComparison.every(p => p.changed < .001), JSON.stringify(rotationComparison));
   const rotationPages = await inspect(rotations); assert.ok(rotationPages.every((p, i) => p.text.includes(`Original vector page ${i + 1}`)));
   checked('Rotations 0/90/180/270°, CropBox décalée, UserUnit 2 et annotation native : originaux identiques au rendu et texte vectoriel conservé');
   const long = await page.evaluate(async () => {
-    const exam = structuredClone((await ExamStore.readSavedMetadata(document.querySelector('.exam-navigation button.active').dataset.examId)).exam), batches = ExamStore.listBatches(exam.id), batch = batches[0];
+    const exam = structuredClone((await ExamStore.readSavedMetadata(document.getElementById('editorView').dataset.examId)).exam), batches = ExamStore.listBatches(exam.id), batch = batches[0];
     exam.questions[0].criteria[0].description = 'Critère détaillé à conserver intégralement. '.repeat(130) + 'FIN_DU_BARÈME';
     const result = await AnnotatedPDF.create({ exam, batches: [batch], loadSource: id => ExamStore.getBatchDocument(id) });
     return Array.from(result.bytes);
@@ -129,7 +129,7 @@ async function main() {
   const longComparison = await compare(scans, longBytes); assert.ok(longComparison.every(p => p.changed < .001), JSON.stringify(longComparison));
   checked('Barème long : page élargie et allongée, texte final conservé, original à sa taille et même nombre de pages');
   const failures = await page.evaluate(async () => {
-    const exam = structuredClone((await ExamStore.readSavedMetadata(document.querySelector('.exam-navigation button.active').dataset.examId)).exam), batch = ExamStore.listBatches(exam.id)[0], source = await ExamStore.getBatchDocument(batch.id), values = [];
+    const exam = structuredClone((await ExamStore.readSavedMetadata(document.getElementById('editorView').dataset.examId)).exam), batch = ExamStore.listBatches(exam.id)[0], source = await ExamStore.getBatchDocument(batch.id), values = [];
     try { await AnnotatedPDF.create({ exam, batches: [batch], loadSource: async () => ({ ...source, bytes: new Uint8Array([1, 2]) }) }); } catch (e) { values.push(e.message); }
     exam.questions[0].criteria[0].description = 'Trop long '.repeat(20000);
     try { await AnnotatedPDF.create({ exam, batches: [batch], loadSource: async () => source }); } catch (e) { values.push(e.message); }
@@ -139,10 +139,9 @@ async function main() {
   let downloadCount = 0; page.on('download', () => downloadCount++); await page.locator('#exportAnnotatedPDF').click(); await page.locator('#cancelPDFExport').click(); await idle(); assert.match(await page.locator('#pdfExportStatus').innerText(), /annulé/); assert.equal(downloadCount, 0);
   checked('Source altérée et textes trop longs refusés ; annulation depuis l’interface sans téléchargement');
   await page.locator('#resultsSearch').fill(''); await page.screenshot({ path: path.join(output, 'pdf-export-desktop.png'), fullPage: true });
-  await page.setViewportSize({ width: 390, height: 950 }); await page.locator('#pdfExportBatch').scrollIntoViewIfNeeded();
+  await page.setViewportSize({ width: 390, height: 950 }); await page.locator('.results-export').scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  await page.locator('#pdfExportBatch').selectOption(''); assert.match(await page.locator('#pdfExportScope').innerText(), /2 lot.*16 page/);
-  await page.locator('.results-pdf').screenshot({ path: path.join(output, 'pdf-export-mobile.png') });
+  await page.locator('.results-export').screenshot({ path: path.join(output, 'pdf-export-mobile.png') });
   assert.deepEqual(errors, []); assert.deepEqual(requests, []);
   checked('Interface ordinateur et mobile sans débordement ; ouverture directe file:// et aucun appel HTTP ni appel LLM');
   await fs.writeFile(path.join(output, 'pdf-export-verification.json'), JSON.stringify({ checks, comparison, rotationComparison, liveApi: false, requests }, null, 2));

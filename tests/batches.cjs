@@ -1,3 +1,4 @@
+const { downloadExamBackup } = require('./exam-backup.cjs');
 /* Browser integration, entirely file://. Personal config is overridden and
    every HTTP request is blocked and counted. No API call or upload is used. */
 const assert = require('node:assert/strict');
@@ -37,11 +38,11 @@ async function launch(profile, file = 'index.html') {
   }, fakeKey);
   await context.route(/^https?:\/\//, route => { requests.push(route.request().url()); return route.abort(); });
   page = context.pages()[0] || await context.newPage(); page.on('pageerror', e => errors.push(e.message));
-  await page.goto(url(file)); await page.waitForFunction(id => !document.getElementById(id).disabled, file === 'index.html' ? 'newExamButton' : 'importButton');
+  await page.goto(url(file)); await page.waitForFunction(id => !document.getElementById(id).disabled, file === 'index.html' ? 'libraryButton' : 'importButton');
 }
 async function idle() { await page.waitForFunction(() => !document.getElementById('batchesTab').disabled && !document.getElementById('importBatchButton').disabled); }
 async function save() { await page.waitForFunction(() => ['saved', 'memory'].includes(document.getElementById('saveStatus').dataset.state)); }
-async function library() { await page.locator('#breadcrumbHome').click(); await page.waitForFunction(() => !document.getElementById('libraryView').hidden && !document.getElementById('importBackupButton').disabled); }
+async function library() { await page.locator('#libraryButton').click(); await page.waitForFunction(() => !document.getElementById('libraryView').hidden && !document.getElementById('importBackupButton').disabled); }
 async function importExam(filename) {
   await page.locator('#backupInput').setInputFiles(filename);
   await page.waitForFunction(() => !document.getElementById('editorView').hidden && !document.getElementById('batchesTab').disabled);
@@ -57,7 +58,7 @@ async function preview(index = 0) {
 }
 async function change(id, value) { await page.locator(`#${id}`).fill(String(value)); await page.locator(`#${id}`).dispatchEvent('change'); await idle(); }
 async function backup(name, single = false) {
-  const event = page.waitForEvent('download'); await page.locator(single ? '#exportSingleBatch' : '#exportExam').click(); const download = await event;
+  const download = single ? await (async () => { const event = page.waitForEvent('download'); await page.locator('#exportSingleBatch').click(); return event; })() : await downloadExamBackup(page);
   const filename = path.join(temporary, name); await download.saveAs(filename); return { filename, data: JSON.parse(await fs.readFile(filename, 'utf8')) };
 }
 async function coreState() {
@@ -81,7 +82,7 @@ async function main() {
   await upload(path.join(root, 'exemple', 'exemple_copies.pdf'), 1);
   assert.equal(await page.locator('#copyCards .copy-card').count(), 4);
   assert.deepEqual(await page.locator('#groupingRows input').evaluateAll(nodes => nodes.map(n => n.value)), ['1, 2', '3, 4', '5, 6', '7, 8']);
-  assert.equal(await page.locator('#copiesTabCount').innerText(), '4'); assert.equal(await page.locator('#batchReadiness').innerText(), 'À vérifier');
+  assert.equal(await page.evaluate(() => String(ExamStore.batchCounts(document.getElementById('editorView').dataset.examId).copyCount)), '4'); assert.equal(await page.locator('#batchReadiness').innerText(), 'À vérifier');
   checked('Import local du PDF fourni : 8 pages regroupées en 4 copies de 2 pages, sans appel réseau');
   await preview(); assert.equal(await page.locator('#copyPageLabel').innerText(), 'Page 1 / 2');
   assert.equal(await page.locator('#copyZoneSelect option').count(), 2);
@@ -142,7 +143,7 @@ async function main() {
   await page.locator('#pdfInput').setInputFiles(path.join(root, 'exemple', 'exemple_copies.pdf'));
   await page.waitForFunction(() => document.getElementById('notice').textContent.includes('contient des lots'));
   assert.equal(await page.locator('#confirmDialog').isVisible(), false);
-  await page.locator('#zoneList .zone-item').nth(1).click(); await page.locator('#regionX').fill('16'); await page.locator('#regionX').dispatchEvent('change'); await save();
+  await page.locator('#zoneList .zone-item').nth(1).click(); await page.locator('#selectionBox').focus(); await page.keyboard.press('ArrowRight'); await save();
   await copiesTab(); assert.equal(await page.locator('#batchReadiness').innerText(), 'À vérifier'); await page.locator('#validateBatch').click(); await save();
   checked('Gabarit protégé tant que des lots existent ; changement des zones signalé comme nécessitant une vérification');
   await page.locator('#batchInput').setInputFiles(path.join(root, 'exemple', 'exemple_copies.pdf')); await idle();
@@ -153,15 +154,15 @@ async function main() {
   await page.locator('#excludedPages').fill('5'); await page.locator('#rebuildGroups').click(); await page.locator('#applyGrouping').click(); await save();
   assert.equal(await page.locator('#copyCards .copy-card').count(), 2); await page.locator('#validateBatch').click();
   await page.locator('#batchTitle').fill('Lot complémentaire'); await save();
-  assert.equal(await page.locator('#copiesTabCount').innerText(), '6');
+  assert.equal(await page.evaluate(() => String(ExamStore.batchCounts(document.getElementById('editorView').dataset.examId).copyCount)), '6');
   checked('Imports successifs ajoutés aux lots existants, détection des PDF identiques, copie incomplète et exclusion de page');
   await upload([{ name: 'invalide.pdf', mimeType: 'application/pdf', buffer: Buffer.from('pas un PDF') }, { name: 'dernier.pdf', mimeType: 'application/pdf', buffer: syntheticPDF(4, 'Dernier lot') }], 3);
-  assert.match(await page.locator('#batchNotice').innerText(), /invalide/); assert.equal(await page.locator('#copiesTabCount').innerText(), '8');
+  assert.match(await page.locator('#batchNotice').innerText(), /invalide/); assert.equal(await page.evaluate(() => String(ExamStore.batchCounts(document.getElementById('editorView').dataset.examId).copyCount)), '8');
   checked('Import de plusieurs fichiers : fichier invalide isolé, autres lots conservés');
   const single = await backup('single.json', true); assert.equal(single.data.batches.length, 1);
   const full = await backup('all.json'); assert.equal(full.data.batches.length, 3); assert.equal(JSON.stringify(full.data).includes(fakeKey), false);
   await context.close(); await launch(profile); await idle();
-  assert.equal(await page.locator('#batchList button').count(), 3); assert.equal(await page.locator('#copiesTabCount').innerText(), '8');
+  assert.equal(await page.locator('#batchList button').count(), 3); assert.equal(await page.evaluate(() => String(ExamStore.batchCounts(document.getElementById('editorView').dataset.examId).copyCount)), '8');
   await page.locator('#batchList button').first().click(); await idle(); await preview(); assert.equal(await page.locator('#copyAngle').inputValue(), '1.1');
   checked('Fermeture et relance : tous les lots, groupes, validations et ajustements restaurés ; export complet ou par lot');
   await library(); await importExam(full.filename); await copiesTab();
@@ -175,24 +176,24 @@ async function main() {
   checked('Restauration complète en examen indépendant, identifiants renouvelés et ajustements des questions remappés');
   await page.locator('#deleteBatch').click(); await page.locator('#confirmCancel').click(); assert.equal(await page.locator('#batchList button').count(), 3);
   await page.locator('#deleteBatch').click(); await page.locator('#confirmAccept').click(); await page.waitForFunction(() => document.querySelectorAll('#batchList button').length === 2 && !document.getElementById('batchesTab').disabled);
-  assert.equal(await page.locator('#copiesTabCount').innerText(), '4');
+  assert.equal(await page.evaluate(() => String(ExamStore.batchCounts(document.getElementById('editorView').dataset.examId).copyCount)), '4');
   checked('Suppression confirmée d’un lot sans affecter les autres lots ou l’examen d’origine');
-  await library(); const countBefore = await page.locator('#examCount').innerText();
+  await library(); const countBefore = await page.locator('#examGrid .exam-card').count();
   const invalid = structuredClone(full.data); invalid.batches[0].batch.adjustments[1].angle = 999;
   const invalidFile = path.join(temporary, 'invalid.json'); await fs.writeFile(invalidFile, JSON.stringify(invalid));
   await page.locator('#backupInput').setInputFiles(invalidFile); await page.waitForFunction(() => document.getElementById('notice').textContent.includes('Restauration impossible'));
-  assert.equal(await page.locator('#examCount').innerText(), countBefore);
+  assert.equal(await page.locator('#examGrid .exam-card').count(), countBefore);
   checked('Sauvegarde de lot invalide rejetée avant toute écriture partielle');
-  await context.setOffline(true); await page.reload(); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
-  await page.locator('#examNavigation button').first().click(); await page.waitForFunction(() => !document.getElementById('batchesTab').disabled); await copiesTab();
+  await context.setOffline(true); await page.reload(); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
+  await page.locator('.exam-card-open').first().click(); await page.waitForFunction(() => !document.getElementById('batchesTab').disabled); await copiesTab();
   await preview(); await context.setOffline(false); checked('Lecture des copies et ajustements disponibles sans Internet');
   await page.setViewportSize({ width: 390, height: 900 }); await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
   await page.screenshot({ path: path.join(output, 'batches-mobile.png'), fullPage: true });
   checked('Interface à 390 pixels sans débordement horizontal');
   const state = await coreState(); assert.equal(JSON.stringify(state.records).includes(fakeKey), false);
-  const deletedId = await page.locator('#examNavigation button.active').getAttribute('data-exam-id');
+  const deletedId = await page.locator('#editorView').getAttribute('data-exam-id');
   const deletedBatches = state.records.batches.filter(b => b.examId === deletedId).length;
-  await library(); await page.locator(`.exam-card[data-exam-id="${deletedId}"] .exam-delete`).click(); await page.locator('#confirmAccept').click(); await page.waitForFunction(() => !document.getElementById('libraryView').hidden && !document.getElementById('newExamButton').disabled);
+  await library(); await page.locator(`.exam-card[data-exam-id="${deletedId}"] .exam-delete`).click(); await page.locator('#confirmAccept').click(); await page.waitForFunction(() => !document.getElementById('libraryView').hidden && !document.getElementById('libraryButton').disabled);
   const afterDelete = await coreState();
   assert.equal(afterDelete.records.batches.some(b => b.examId === deletedId), false);
   assert.equal(afterDelete.records.batchDocuments.length, state.records.batchDocuments.length - deletedBatches);
@@ -204,8 +205,8 @@ async function main() {
     const db = await new Promise((resolve, reject) => { const r = indexedDB.open('copies-exams', 1); r.onupgradeneeded = () => ['exams', 'documents', 'settings'].forEach(n => r.result.createObjectStore(n)); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
     await new Promise(resolve => { const tx = db.transaction(['exams', 'documents', 'settings'], 'readwrite'); tx.objectStore('exams').put(fixture.exam, fixture.exam.id); tx.objectStore('documents').put({ name: fixture.document.name, bytes: Uint8Array.from(atob(fixture.document.bytes), c => c.charCodeAt(0)) }, fixture.exam.id); tx.objectStore('settings').put(true, 'prototypeMigrated'); tx.oncomplete = resolve; }); db.close();
   }, fixture);
-  await page.goto(url('index.html')); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
-  assert.equal(await page.locator('#examCount').innerText(), '1'); await page.locator('#examNavigation button').click(); await page.waitForFunction(() => !document.getElementById('batchesTab').disabled);
+  await page.goto(url('index.html')); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
+  assert.equal(await page.locator('#examGrid .exam-card').count(), 1); await page.locator('.exam-card-open').click(); await page.waitForFunction(() => !document.getElementById('batchesTab').disabled);
   const upgraded = await coreState(); assert.equal(upgraded.version, 2); assert.equal(upgraded.records.exams[0].title, fixture.exam.title); assert.equal(upgraded.records.documents.length, 1);
   await copiesTab(); await upload(path.join(root, 'exemple', 'exemple_copies.pdf'), 1);
   checked('Migration IndexedDB depuis l’étape 2 sans perte des examens, du gabarit ou des questions');
@@ -231,7 +232,7 @@ async function main() {
 
   await launch(path.join(temporary, 'fallback'));
   await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('Refusé', 'SecurityError'); } }));
-  await page.reload(); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+  await page.reload(); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
   await importExam(fixturePath); await copiesTab(); await upload(path.join(root, 'exemple', 'exemple_copies.pdf'), 1);
   const memory = await backup('memory.json'); assert.equal(memory.data.batches.length, 1); assert.equal(memory.data.batches[0].document.bytes, original.toString('base64'));
   checked('Stockage refusé : import des lots et export de secours opérationnels en mémoire');

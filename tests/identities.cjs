@@ -1,3 +1,4 @@
+const { downloadExamBackup } = require('./exam-backup.cjs');
 /* Genuine file:// browser tests. One real local inference, then local OCR
    fixtures. Personal config is overridden and all HTTP traffic is blocked. */
 const assert = require('node:assert/strict');
@@ -22,9 +23,9 @@ async function readCopy(n) {
   await page.locator('#identitySearch').fill('');
 }
 async function identities() { await page.locator('#identitiesTab').click(); await idle(); }
-async function backup(name) { const event = page.waitForEvent('download'); await page.locator('#exportExam').click(); const download = await event; const file = path.join(temporary, name); await download.saveAs(file); await idle(); return { file, data: JSON.parse(await fs.readFile(file, 'utf8')) }; }
+async function backup(name) { const download = await downloadExamBackup(page); const file = path.join(temporary, name); await download.saveAs(file); await idle(); return { file, data: JSON.parse(await fs.readFile(file, 'utf8')) }; }
 async function importFile(file) { await page.locator('#backupInput').setInputFiles(file); await page.waitForFunction(() => !document.getElementById('editorView').hidden && !document.getElementById('identitiesTab').disabled); }
-async function state() { return page.evaluate(async () => { const exams = await ExamStore.init(); const exam = exams.find(e => e.id === document.querySelector('.exam-navigation button.active').dataset.examId); return { exam, batches: ExamStore.listBatches(exam.id) }; }); }
+async function state() { return page.evaluate(async () => { const exams = await ExamStore.init(); const exam = exams.find(e => e.id === document.getElementById('editorView').dataset.examId); return { exam, batches: ExamStore.listBatches(exam.id) }; }); }
 const reading = (firstName, lastName, legible = true) => ({ firstName, lastName, rawText: `${firstName} ${lastName}`, legible });
 async function manual(n, firstName, lastName) {
   await readyRow(n); if (!await row(n).locator('.identity-name-input').count()) await row(n).locator('[data-identity-action="edit"]').click();
@@ -36,7 +37,7 @@ async function launch(profile) {
   await context.route(/^https?:\/\//, route => { networkRequests.push(route.request().url()); return route.abort(); });
   await context.exposeBinding('nextIdentityFixture', (_source, image) => { requests.push({ image }); return responses.shift() || { error: 'Lecture locale sans fixture.' }; });
   page = context.pages()[0] || await context.newPage(); page.on('pageerror', e => errors.push(e.message));
-  await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('newExamButton').disabled);
+  await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
 }
 async function installOCRMock() {
   await page.evaluate(() => {

@@ -137,7 +137,7 @@
       const source = await loadSource(batch.id); check(signal);
       if (!(source?.bytes instanceof Uint8Array) || await BatchPDF.hash(source.bytes) !== batch.hash) throw new Error(`Le PDF du lot « ${batch.title} » est absent ou différent de l’original. Restaurez une sauvegarde JSON antérieure.`);
       inputBytes += source.bytes.length;
-      if (inputBytes > MAX_BYTES) throw new Error('L’export dépasse 512 Mo de sources. Exportez les lots séparément.');
+      if (inputBytes > MAX_BYTES) throw new Error('L’export dépasse la limite de 512 Mo de sources.');
       let original;
       try { original = await PDFDocument.load(source.bytes, { updateMetadata: false }); }
       catch { throw new Error(`Le PDF du lot « ${batch.title} » ne peut pas être exporté (fichier protégé ou format non pris en charge).`); }
@@ -171,7 +171,7 @@
     out.setTitle(`${exam.title} - copies annotées`); out.setAuthor(''); out.setCreator('Copies - export local'); out.setProducer('Copies / pdf-lib'); out.setSubject('Copies originales et corrections par question');
     progress('Enregistrement du PDF…'); await breathe(signal);
     const bytes = await out.save(); check(signal);
-    if (bytes.length > MAX_BYTES) throw new Error('Le PDF dépasse 512 Mo. Exportez les lots séparément.');
+    if (bytes.length > MAX_BYTES) throw new Error('Le PDF dépasse la limite de 512 Mo.');
     return { bytes, pageCount: out.getPageCount(), incomplete: report.rows.filter(row => !row.complete).length };
   }
   const filename = (examTitle, batchTitle) => `${[examTitle, batchTitle].filter(Boolean).join('_').replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 120) || 'examen'}_copies_annotees.pdf`;
