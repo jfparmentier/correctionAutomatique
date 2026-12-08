@@ -4,12 +4,16 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(__dirname, '..'), output = path.join(__dirname, 'artifacts');
 const fakeKey = 'sk-pdf-fixture-not-a-real-key', errors = [], requests = [], checks = [];
 let context, page, temporary;
 const checked = text => { checks.push(text); console.log('OK', text); };
+const simplifiedAnnotations = pages => {
+  for (const page of pages) assert.doesNotMatch(page.text, /(?:^|\n)CORRECTION(?:\n|$)|(?:^|\n)Copie \d+(?:\n|$)|Copies · PDF annoté|Total :|Total incomplet/);
+};
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 async function idle() { await page.waitForFunction(() => !document.getElementById('resultsTab').disabled); }
 async function downloadPDF(name) {
@@ -45,7 +49,19 @@ async function main() {
   await context.route(/^https?:\/\//, route => { requests.push(route.request().url()); return route.abort(); });
   page = context.pages()[0]; page.on('pageerror', e => errors.push(e.message));
   await page.goto(pathToFileURL(path.join(root, 'index.html')).href); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
-  const scans = await fs.readFile(path.join(root, 'exemple/exemple_copies.pdf')), template = await fs.readFile(path.join(root, 'exemple/exemple_feuille_reponse.pdf'));
+  async function fixturePDF(name, count) {
+    try { return await fs.readFile(path.join(root, 'exemple', name)); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      // Private sample files are optional; a clean checkout still tests real PDFs.
+      return Buffer.from(await page.evaluate(async count => {
+        const pdf = await PDFLib.PDFDocument.create();
+        for (let i = 1; i <= count; i++) { const p = pdf.addPage([595, 842]); p.drawText(`Original sample page ${i}`, { x: 50, y: 740 }); }
+        return Array.from(await pdf.save());
+      }, count));
+    }
+  }
+  const scans = await fixturePDF('exemple_copies.pdf', 8), template = await fixturePDF('exemple_feuille_reponse.pdf', 2);
   const extra = Buffer.from(await page.evaluate(async () => {
     const { PDFDocument, PDFName, PDFNumber, degrees, rgb } = PDFLib, d = await PDFDocument.create();
     for (let i = 0; i < 8; i++) {
@@ -60,7 +76,10 @@ async function main() {
     return Array.from(await d.save());
   }));
   await fs.writeFile(path.join(output, 'pdf-export-rotations-source.pdf'), extra);
-  const exam = { version: 2, id: 'exam', title: 'Thermodynamique - Test PDF', template: { name: 'gabarit.pdf', pageCount: 2 }, nameRegion: { page: 1, x: .25, y: .12, w: .4, h: .04 }, roster: [], questions: [
+  const exam = { version: 2, id: 'exam', title: 'Thermodynamique - Test PDF', template: { name: 'gabarit.pdf', pageCount: 2 }, nameRegion: { page: 1, x: .25, y: .12, w: .4, h: .04 }, roster: [
+    { id: 'student-a', firstName: 'Zoé', lastName: 'Lecœur 1', email: 'zoe.a@example.test', line: 2 },
+    { id: 'student-b', firstName: 'Zoé', lastName: 'Lecœur 1', email: 'zoe.b@example.test', line: 3 }
+  ], questions: [
     { id: 'q1', title: 'Diagramme', region: { page: 1, x: .15, y: .22, w: .3, h: .18 }, statement: 'Tracer le diagramme P-V.', expectedAnswer: 'Axes et transformation.', maxPoints: 2, criteria: [{ id: 'c1', description: 'Axes P (bar), V (cm³) et repère', points: 1.5 }, { id: 'c2', description: 'Transformation représentée', points: .5 }] },
     { id: 'q2', title: 'Bilan', region: { page: 2, x: .14, y: .76, w: .74, h: .14 }, statement: 'Calculer le bilan.', expectedAnswer: 'ΔU = W + Q.', maxPoints: 3, criteria: [{ id: 'c3', description: 'Bilan ΔU = W + Q correct', points: 3 }] }
   ], page: 1, fit: true, zoom: 1 };
@@ -73,6 +92,8 @@ async function main() {
     for (const [b, batch] of batches.entries()) for (const [i, copy] of batch.copies.entries()) {
       const ctx = IdentityCore.context(exam, batch, copy);
       copy.identity = { version: 1, assignment: { firstName: i === 1 ? '' : 'Zoé', lastName: i === 1 ? 'Mononyme' : `Lecœur ${i + 1}`, studentId: null, by: 'manual', at, sourceKey: ctx.sourceKey } };
+      if (i === 0) copy.identity.assignment.studentId = exam.roster[b].id;
+      if (i === 3 && b === 1) copy.identity.assignment.lastName = '=2+2 & <Test> _x0041_';
       if (i === 1) copy.identity.read = { firstName: 'PrénomOCRÀNePasMélanger', lastName: 'Mononyme', rawText: 'Mononyme', legible: true, sourceKey: ctx.sourceKey, model: 'gpt-test', at };
       if (i === 2) delete copy.identity.assignment;
       copy.grades = {};
@@ -99,7 +120,8 @@ async function main() {
   const input = path.join(temporary, 'fixture.json'); await fs.writeFile(input, JSON.stringify(fixture)); await page.locator('#backupInput').setInputFiles(input); await idle(); await page.locator('#resultsTab').click(); await idle();
   await page.locator('#resultsSearch').fill('Personne inexistante'); assert.equal(await page.locator('#resultsRows tr').count(), 0);
   const result = await downloadPDF('pdf-export-example.pdf'), inspected = await inspect(result); assert.equal(inspected.length, 16);
-  assert.match(inspected[0].text, /Zoé Lecœur 1/); assert.match(inspected[0].text, /Total : 4,5 \/ 5/); assert.match(inspected[0].text, /Note : 1,5 \/ 2/);
+  assert.match(inspected[0].text, /Zoé Lecœur 1/); assert.match(inspected[0].text, /Note : 4,5 \/ 5/); assert.match(inspected[0].text, /Note : 1,5 \/ 2/);
+  assert.match(inspected[6].text, /Note incomplète \/ 5/); simplifiedAnnotations(inspected);
   assert.match(inspected[0].text, /(?:^|\n)Commentaire(?:\n|$)/); assert.match(inspected[0].text, /Courbe incorrecte/); assert.doesNotMatch(inspected[0].text, /Commentaire LLM|Axes corrects|Proposition GPT|Signalement GPT/); assert.match(inspected[0].text, /1,5 \/ 1,5 pt/); assert.match(inspected[0].text, /0 \/ 0,5 pt/);
   assert.doesNotMatch(inspected[0].text, /Q2 · Bilan/); assert.match(inspected[1].text, /Q2 · Bilan/); assert.match(inspected[1].text, /Note : 3 \/ 3/); assert.match(inspected[1].text, /ΔU = W \+ Q/); assert.doesNotMatch(inspected[1].text, /Commentaire|Bilan énergétique correct|Signalement|Écriture à vérifier/);
   assert.match(inspected[2].text, /Mononyme/); assert.doesNotMatch(inspected[2].text, /PrénomOCR/); assert.match(inspected[4].text, /Identité à attribuer/);
@@ -110,7 +132,7 @@ async function main() {
   const comparison = await compare(scans, result); assert.ok(comparison.every(p => p.changed < .001), JSON.stringify(comparison));
   checked('Export des deux lots : seize pages, copie originale inchangée pixel par pixel, noms attribués, rubriques décimales et note sans origine affichée');
   checked('Note maximale GPT ou manuelle : aucun commentaire ; note inférieure : seul le commentaire enseignant retenu, sinon celui du LLM, y compris pour zéro');
-  checked('En-tête simplifié sans nom d’examen, de lot ou compte de pages ; un seul commentaire après acceptation de la proposition GPT');
+  checked('PDF unique : nom et Note conservés, sans CORRECTION, numéro de copie, Total ou pied de page ajouté');
   checked('Questions réparties sur leurs pages, identité manquante et note périmée signalées, ancien commentaire et clé absents');
   const all = await downloadPDF('pdf-export-all.pdf'), allPages = await inspect(all); assert.equal(allPages.length, 16); assert.match(allPages[8].text, /Q2 · Bilan/); assert.match(allPages[9].text, /Q1 · Diagramme/); assert.match(allPages[15].text, /Page ignorée dans le découpage/);
   checked('Tous les lots concaténés dans l’ordre des sources, filtres CSV ignorés, groupes réordonnés bien associés, page ignorée incluse sans page supplémentaire');
@@ -138,6 +160,66 @@ async function main() {
   assert.match(failures[0], /différent de l’original/); assert.match(failures[1], /trop longues/);
   let downloadCount = 0; page.on('download', () => downloadCount++); await page.locator('#exportAnnotatedPDF').click(); await page.locator('#cancelPDFExport').click(); await idle(); assert.match(await page.locator('#pdfExportStatus').innerText(), /annulé/); assert.equal(downloadCount, 0);
   checked('Source altérée et textes trop longs refusés ; annulation depuis l’interface sans téléchargement');
+  const pendingZIP = page.waitForEvent('download'); await page.locator('#exportMultiplePDF').click(); const zipDownload = await pendingZIP;
+  assert.match(zipDownload.suggestedFilename(), /_copies_annotees\.zip$/);
+  const zipPath = path.join(output, 'copies-export.zip'); await zipDownload.saveAs(zipPath); await idle();
+  assert.match(await page.locator('#pdfExportStatus').innerText(), /ZIP exporté : 8 PDF/); assert.equal(downloadCount, 1);
+  const archive = JSON.parse(execFileSync(process.env.PYTHON || 'python3', ['-c', `
+import io, json, re, sys, zipfile, xml.etree.ElementTree as ET
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    assert archive.testzip() is None
+    entries = archive.namelist()
+    with zipfile.ZipFile(io.BytesIO(archive.read('Liste_envoi.xlsx'))) as book:
+        assert book.testzip() is None
+        for name in book.namelist():
+            ET.fromstring(book.read(name))
+        ns = {'s': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+        sheet = ET.fromstring(book.read('xl/worksheets/sheet1.xml'))
+        text = lambda cell: re.sub(r'_x([0-9A-Fa-f]{4})_', lambda match: chr(int(match.group(1), 16)), cell.find('s:is/s:t', ns).text or '')
+        rows = [[text(c) for c in row] for row in sheet.findall('s:sheetData/s:row', ns)]
+        assert all(c.attrib['t'] == 'inlineStr' for row in sheet.findall('s:sheetData/s:row', ns) for c in row)
+        assert not sheet.findall('.//s:f', ns)
+        table = ET.fromstring(book.read('xl/tables/table1.xml'))
+        assert table.attrib['ref'] == 'A1:E9'
+    print(json.dumps({'entries': entries, 'rows': rows}))
+`, zipPath], { encoding: 'utf8' }));
+  assert.deepEqual(archive.rows[0], ['Nom', 'Prénom', 'Email', 'FichierPDF', 'StatutEnvoi']);
+  const mailing = archive.rows.slice(1);
+  assert.equal(archive.entries.length, 10); assert.ok(archive.entries.includes('copies/'));
+  assert.equal(new Set(mailing.map(row => row[3])).size, 8);
+  for (const row of mailing) { assert.equal(row.length, 5); assert.equal(row[4], ''); assert.doesNotMatch(row[3], /[/\\]/); assert.match(row[3], /\.pdf$/); assert.ok(archive.entries.includes(`copies/${row[3]}`)); }
+  assert.deepEqual(mailing[0].slice(0, 3), ['Lecœur 1', 'Zoé', 'zoe.a@example.test']);
+  assert.deepEqual(mailing[4].slice(0, 3), ['Lecœur 1', 'Zoé', 'zoe.b@example.test']);
+  assert.deepEqual(mailing[1].slice(0, 3), ['Mononyme', '', '']); assert.deepEqual(mailing[2].slice(0, 3), ['', '', '']);
+  assert.equal(mailing[7][0], '=2+2 & <Test> _x0041_');
+  const individual = JSON.parse(execFileSync(process.env.PYTHON || 'python3', ['-c', `
+import base64, json, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    print(json.dumps([base64.b64encode(archive.read(name)).decode() for name in archive.namelist() if name.endswith('.pdf')]))
+`, zipPath], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }));
+  let exportedPages = 0;
+  for (const [i, data] of individual.entries()) {
+    const pages = await inspect(Buffer.from(data, 'base64')); exportedPages += pages.length;
+    assert.equal(pages.length, i === 7 ? 1 : 2);
+    simplifiedAnnotations(pages);
+    if (i === 0) { assert.match(pages[0].text, /Zoé Lecœur 1/); assert.match(pages[0].text, /Note : 4,5 \/ 5/); assert.match(pages[0].text, /Courbe incorrecte/); }
+    if (i === 4) { assert.match(pages[0].text, /Original vector page 2/); assert.match(pages[0].text, /Q1 · Diagramme/); assert.match(pages[1].text, /Original vector page 1/); assert.match(pages[1].text, /Q2 · Bilan/); }
+    assert.ok(pages.every(p => !p.text.includes('Original vector page 8')));
+  }
+  assert.equal(exportedPages, 15);
+  checked('ZIP téléchargé depuis le bouton : huit PDF distincts, tous les lots malgré les filtres, pages dans l’ordre des copies et page ignorée exclue');
+  checked('PDF individuels : mêmes annotations simplifiées que le PDF unique, sans titre CORRECTION, numéro de copie ou pied de page ajouté');
+  checked('Liste_envoi.xlsx valide : cinq colonnes exactes, StatutEnvoi vide, noms de PDF sans dossier, accents, homonymes et emails associés par identifiant');
+  checked('Identités partielles ou absentes conservées ; caractères XML et noms ressemblant à des formules stockés comme texte');
+  downloadCount = 0; await page.locator('#exportMultiplePDF').click(); await page.locator('#cancelPDFExport').click(); await idle();
+  assert.match(await page.locator('#pdfExportStatus').innerText(), /ZIP annulé/); assert.equal(downloadCount, 0);
+  const interrupted = await page.evaluate(async () => {
+    const exam = structuredClone((await ExamStore.readSavedMetadata(document.getElementById('editorView').dataset.examId)).exam), batches = ExamStore.listBatches(exam.id), controller = new AbortController();
+    try { await CopiesExport.create({ exam, batches, loadSource: id => ExamStore.getBatchDocument(id), signal: controller.signal, onProgress: text => { if (text.startsWith('Assemblage du ZIP')) controller.abort(); } }); }
+    catch (error) { return error.name; }
+  });
+  assert.equal(interrupted, 'AbortError');
+  checked('Annulation du ZIP depuis le bouton et pendant l’assemblage sans téléchargement partiel');
   await page.locator('#resultsSearch').fill(''); await page.screenshot({ path: path.join(output, 'pdf-export-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 950 }); await page.locator('.results-export').scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

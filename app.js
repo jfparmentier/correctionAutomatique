@@ -46,7 +46,7 @@
   });
   const results = new ResultsWorkspace({
     store, download,
-    exportPDF: exportAnnotatedPDF, cancelPDF: () => { results.pdfCancelled = true; pdfExportController?.abort(); $('pdfExportStatus').textContent = 'Annulation de l’export PDF…'; results.sync(); },
+    exportPDF: exportAnnotatedPDF, exportMultiplePDF: () => exportAnnotatedPDF(true), cancelPDF: () => { results.pdfCancelled = true; pdfExportController?.abort(); $('pdfExportStatus').textContent = 'Annulation de l’export…'; results.sync(); },
     identity: (batchId, copyId) => { void showResultTarget('identities', batchId, copyId); },
     question: (id, batchId, copyId) => { void showResultTarget('grading', batchId, copyId, id); }
   });
@@ -541,19 +541,22 @@
   function bytesToBase64(bytes) { const parts = []; for (let i = 0; i < bytes.length; i += 32768) parts.push(String.fromCharCode(...bytes.subarray(i, i + 32768))); return btoa(parts.join('')); }
   function download(blob, name) { const url = URL.createObjectURL(blob), a = node('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000); }
   async function flushAll() { await batches.flush(); await identities.flush(); await grading.flush(); await flush(); }
-  async function exportAnnotatedPDF() {
+  async function exportAnnotatedPDF(multiple = false) {
     if (!current || locked || generating || batchBusy || identityBusy || gradingBusy) return;
     locked = true; pdfExportBusy = true; results.exportingPDF = true; results.pdfCancelled = false; pdfExportController = new AbortController(); sync();
-    $('pdfExportStatus').textContent = 'Préparation de l’export PDF…';
+    const format = multiple ? 'ZIP' : 'PDF';
+    $('cancelPDFExport').textContent = `Annuler l’export ${format}`;
+    $('pdfExportStatus').textContent = `Préparation de l’export ${format}…`;
     try {
       await flushAll();
       const selected = store.listBatches(current.id);
       const options = { exam: structuredClone(current), batches: structuredClone(selected), loadSource: id => store.getBatchDocument(id), signal: pdfExportController.signal, onProgress: text => { $('pdfExportStatus').textContent = text; } };
-      const output = await AnnotatedPDF.create(options);
+      const output = await (multiple ? CopiesExport : AnnotatedPDF).create(options);
       if (pdfExportController.signal.aborted) throw new DOMException('Export annulé.', 'AbortError');
-      download(new Blob([output.bytes], { type: 'application/pdf' }), AnnotatedPDF.filename(current.title, 'tous_les_lots'));
-      $('pdfExportStatus').textContent = `PDF exporté : ${output.pageCount} page(s), ${selected.length} lot(s).${output.incomplete ? ` ${output.incomplete} copie(s) à compléter : les notes ou identités manquantes sont signalées dans les annotations.` : ''}`;
-    } catch (error) { $('pdfExportStatus').textContent = error.name === 'AbortError' ? 'Export PDF annulé. Aucun fichier créé.' : `Export PDF impossible : ${error.message}`; }
+      if (multiple) download(output.blob, CopiesExport.filename(current.title));
+      else download(new Blob([output.bytes], { type: 'application/pdf' }), AnnotatedPDF.filename(current.title, 'tous_les_lots'));
+      $('pdfExportStatus').textContent = `${multiple ? `ZIP exporté : ${output.copyCount} PDF dans le dossier copies et Liste_envoi.xlsx` : `PDF exporté : ${output.pageCount} page(s)`}, ${selected.length} lot(s).${output.incomplete ? ` ${output.incomplete} copie(s) à compléter : les notes ou identités manquantes sont signalées dans les annotations.` : ''}`;
+    } catch (error) { $('pdfExportStatus').textContent = error.name === 'AbortError' ? `Export ${format} annulé. Aucun fichier créé.` : `Export ${format} impossible : ${error.message}`; }
     finally { pdfExportController = null; pdfExportBusy = false; results.exportingPDF = false; locked = false; sync(); }
   }
   async function exportExam(batchId, examId = current?.id) {

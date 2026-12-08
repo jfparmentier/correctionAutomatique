@@ -24,6 +24,7 @@
         <p class="grading-meta">Export CSV : UTF-8, séparateur point-virgule et décimales avec virgule. Toutes les copies de tous les lots sont exportées.</p>`;
       $('exportResultsCSV').addEventListener('click', () => this.exportCSV());
       $('exportAnnotatedPDF').addEventListener('click', () => { void this.hooks.exportPDF(); });
+      $('exportMultiplePDF').addEventListener('click', () => { void this.hooks.exportMultiplePDF(); });
       $('cancelPDFExport').addEventListener('click', () => this.hooks.cancelPDF());
       for (const id of ['resultsBatch', 'resultsState', 'resultsSearch']) $(id).addEventListener(id === 'resultsSearch' ? 'input' : 'change', () => { this.page = 0; this.filter(); });
       $('resultsPrevious').addEventListener('click', () => { this.page--; this.render(); }); $('resultsNext').addEventListener('click', () => { this.page++; this.render(); });
@@ -51,7 +52,8 @@
       const busy = this.busy || this.externalBusy;
       for (const control of document.querySelectorAll('#resultsView button,#resultsView input,#resultsView select')) control.disabled = busy;
       $('exportResultsCSV').disabled = busy || !this.report.rows.length;
-      for (const id of ['exportAnnotatedPDF', 'exportMultiplePDF']) $(id).disabled = busy || !this.batches.length;
+      $('exportAnnotatedPDF').disabled = busy || !this.batches.length;
+      $('exportMultiplePDF').disabled = busy || !this.report.rows.length;
       $('cancelPDFExport').hidden = !this.exportingPDF; $('cancelPDFExport').disabled = !this.exportingPDF || this.pdfCancelled;
       $('resultsPrevious').disabled = busy || this.page === 0; $('resultsNext').disabled = busy || (this.page + 1) * 20 >= this.filtered.length;
     }

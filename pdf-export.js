@@ -11,7 +11,6 @@
 
   function pageBlocks(exam, batch, entries, excluded, keys) {
     const blocks = [], add = (text, style = 'body', background) => blocks.push({ text: clean(text), style, background });
-    add('CORRECTION', 'eyebrow');
     if (excluded || entries.length !== 1) {
       add(excluded ? 'Page ignorée dans le découpage' : entries.length ? 'Page associée à plusieurs copies' : 'Page non attribuée', 'student');
       add('Page originale conservée. Aucune attribution ou note ne peut être présentée pour cette page.', 'body');
@@ -19,9 +18,8 @@
     }
     const { row, templatePage } = entries[0];
     add(row.identity ? [row.identity.firstName, row.identity.lastName].filter(Boolean).join(' ') : row.identityState === 'À revoir' ? 'Identité à revoir' : 'Identité à attribuer', 'student');
-    add(`Copie ${row.localNumber}`, 'meta');
-    add(row.total == null ? `Total incomplet / ${fmt(row.maximum)}` : `Total : ${fmt(row.total)} / ${fmt(row.maximum)}`, 'total');
-    if (!IdentityCore.readyBatch(batch, exam)) add('Lot à vérifier : les notes ci-dessous restent consultables, le total est incomplet.', 'warning');
+    add(row.total == null ? `Note incomplète / ${fmt(row.maximum)}` : `Note : ${fmt(row.total)} / ${fmt(row.maximum)}`, 'total');
+    if (!IdentityCore.readyBatch(batch, exam)) add('Lot à vérifier : les notes ci-dessous restent consultables, la note est incomplète.', 'warning');
     const questions = exam.questions.map((q, index) => ({ q, index })).filter(({ q }) => q.region && row.copy.pages[q.region.page - 1] ? q.region.page === templatePage : templatePage === 1);
     if (!questions.length) add('Aucune question à annoter sur cette page.', 'body');
     for (const { q, index } of questions) {
@@ -54,9 +52,8 @@
   // All lengths in the panel are physical PDF points, independent of UserUnit.
   function layout(blocks, width, fonts) {
     const styles = {
-      eyebrow: { size: 9, bold: true, gap: 7, color: 'teal' },
       meta: { size: 9, gap: 5, color: 'muted' }, student: { size: 15, bold: true, gap: 13, before: 9 },
-      total: { size: 12, bold: true, gap: 8, color: 'teal' }, question: { size: 12, bold: true, gap: 7, before: 16, rule: true },
+      total: { size: 12, bold: true, gap: 8, color: 'text' }, question: { size: 12, bold: true, gap: 7, before: 16, rule: true },
       score: { size: 10.5, bold: true, gap: 8 }, label: { size: 9.5, bold: true, gap: 4, before: 6 },
       body: { size: 10.2, gap: 6 }, criterion: { size: 10.2, gap: 5 }, warning: { size: 9.5, gap: 7, color: 'warning' }
     };
@@ -147,7 +144,8 @@
       for (const row of rows) for (const [i, p] of row.copy.pages.entries()) { if (!byPage.has(p)) byPage.set(p, []); byPage.get(p).push({ row, templatePage: i + 1 }); }
       for (const [i, page] of copied.entries()) {
         progress(`Annotation de la page ${++number} / ${total} · ${batch.title}`); await breathe(signal);
-        const g = geometry(page), blocks = pageBlocks(exam, batch, byPage.get(i + 1) || [], batch.excludedPages.includes(i + 1), keys);
+        const entries = byPage.get(i + 1) || [], excluded = batch.excludedPages.includes(i + 1);
+        const g = geometry(page), blocks = pageBlocks(exam, batch, entries, excluded, keys);
         let width = 340, content = layout(blocks, width, fonts);
         if (content.height > g.height) { width = 430; content = layout(blocks, width, fonts); }
         const height = Math.max(g.height, Math.ceil(content.height));
@@ -159,7 +157,6 @@
           if (line.rule) panel.drawLine({ start: { x: 22, y: height - line.top + 6 }, end: { x: width - 22, y: height - line.top + 6 }, thickness: .5, color: rgb(.78, .85, .85) });
           panel.drawText(line.text, { x: 22, y: height - line.top - line.size, size: line.size, font: line.font, color: colors[line.color || 'text'] });
         }
-        panel.drawText(`Copies · PDF annoté · ${number} / ${total}`, { x: 22, y: 19, size: 8, font: fonts.regular, color: colors.muted });
         out.addPage(page); placements.push({ page, g, width, height });
       }
     }
