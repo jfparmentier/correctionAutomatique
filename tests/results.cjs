@@ -93,7 +93,7 @@ async function main() {
   const fixture = { format: 'copies-exam', version: 3, exam, document: { name: 'gabarit.pdf', bytes: template.toString('base64') }, batches: configured.map((batch, i) => ({ batch, document: { name: batch.sourceName, bytes: (i ? extra : scans).toString('base64') } })) };
   const file = path.join(temporary, 'fixture.json'); await fs.writeFile(file, JSON.stringify(fixture)); await importFile(file); await results(); await saved();
   assert.match(await page.locator('#resultsSummary').innerText(), /28 copie.*26 complète/); assert.equal(await page.locator('#resultsRows tr').count(), 20);
-  assert.match(await row(1).locator('.result-total').innerText(), /^4,5 \/ 5/); assert.equal(await row(2).locator('.result-total').innerText(), '0 / 5'); assert.equal(await row(3).locator('.result-total').innerText(), '—'); assert.equal(await row(4).locator('.result-score').first().innerText(), '—');
+  assert.equal(await row(1).locator('.result-total').innerText(), '4,5'); assert.equal(await row(2).locator('.result-total').innerText(), '0'); assert.equal(await row(3).locator('.result-total').innerText(), '—'); assert.equal(await row(4).locator('.result-score').first().innerText(), '—');
   checked('28 copies sur deux lots : totaux décimaux et zéro, priorité aux notes manuelles, signalements GPT non bloquants et notes périmées exclues');
   const first = await csv('initial.csv'), exported = records(first.rows); assert.deepEqual([...first.bytes.subarray(0, 3)], [239, 187, 191]); assert.equal(first.rows.length, 29); assert.ok(first.rows.every(r => r.length === first.rows[0].length));
   assert.equal(exported[0].Nom, 'Le; "Roux"'); assert.equal(exported[0]['Prénom'], 'Zoé'); assert.equal(exported[0]['Prénom détecté'], 'Zoe'); assert.equal(exported[0]['Note totale'], '4,5'); assert.equal(exported[0]['Q1 — Justification'], 'Décision manuelle; "axes".\nJustification détaillée.');
@@ -104,6 +104,18 @@ async function main() {
   assert.equal(exported[0].Signalements, '');
   checked('Résultats et CSV : distinction entre note GPT, note validée et note manuelle ; signalement déjà validé non réaffiché');
   checked('CSV UTF-8 BOM : toutes les pages exportées, accents et champs multilignes conservés, formules neutralisées, notes manquantes vides');
+  assert.deepEqual(await page.locator('#resultsHead th button > span:first-child').allTextContents(), ['Copie', 'Étudiant', 'Total', 'Q1 / 2', 'Q2 / 3', 'État']);
+  const sortBy = index => page.locator('#resultsHead th').nth(index).locator('button').click();
+  const firstCopy = () => page.locator('#resultsRows tr').first().getAttribute('data-copy-number');
+  await sortBy(2); assert.equal(await firstCopy(), '2'); assert.equal(await page.locator('#resultsHead th').nth(2).getAttribute('aria-sort'), 'ascending');
+  await page.locator('#resultsNext').click(); assert.deepEqual((await page.locator('#resultsRows tr').evaluateAll(rows => rows.map(row => row.dataset.copyNumber))).slice(-2), ['3', '4']);
+  await sortBy(2); assert.equal(await firstCopy(), '5'); assert.equal(await page.locator('#resultsHead th').nth(2).getAttribute('aria-sort'), 'descending');
+  await page.locator('#resultsNext').click(); assert.deepEqual((await page.locator('#resultsRows tr').evaluateAll(rows => rows.map(row => row.dataset.copyNumber))).slice(-2), ['3', '4']);
+  await sortBy(1); assert.equal(await firstCopy(), '2'); await sortBy(1); assert.equal(await firstCopy(), '28');
+  await sortBy(3); assert.equal(await firstCopy(), '2'); await sortBy(3); assert.equal(await firstCopy(), '5');
+  await sortBy(5); assert.equal(await firstCopy(), '3'); await sortBy(5); assert.equal(await firstCopy(), '1');
+  await sortBy(0); assert.equal(await firstCopy(), '1');
+  checked('Colonnes sans Lot et Total après Étudiant ; tris numériques et alphabétiques dans les deux sens avant pagination, notes absentes en dernier et indicateurs accessibles');
   const lotB = await page.locator('#resultsBatch option').nth(2).getAttribute('value'); await page.locator('#resultsBatch').selectOption(lotB); const selected = await csv('lot-b.csv'); assert.equal(selected.rows.length, 29); assert.deepEqual(selected.rows, first.rows);
   await page.locator('#resultsNext').click(); assert.equal(await page.locator('#resultsRows tr').count(), 4); assert.equal(await row(25).locator('.result-student').innerText(), 'Mononyme'); await page.locator('#resultsBatch').selectOption(''); await page.locator('#resultsState').selectOption('incomplete'); assert.equal(await page.locator('#resultsRows tr').count(), 2);
   await page.locator('#resultsSearch').fill('Émilie'); assert.equal(await page.locator('#resultsRows tr').count(), 1); const searched = await csv('emilie.csv'); assert.equal(searched.rows.length, 29); assert.deepEqual(searched.rows, first.rows);
@@ -137,7 +149,7 @@ async function main() {
   const dialogPromise = page.waitForEvent('dialog'), navigation = page.goto('about:blank', { timeout: 3000 }).catch(() => null); const dialog = await dialogPromise; assert.equal(dialog.type(), 'beforeunload'); await dialog.dismiss(); await navigation;
   assert.equal(await page.locator('#resultsView').isVisible(), true);
   await page.evaluate(() => { IDBObjectStore.prototype.put = window.savedPut; }); await manualQuestion(1, 0, [true, true]); await idle(); await saved();
-  await page.reload(); await idle(); assert.match(await row(1).locator('.result-total').innerText(), /^5 \/ 5/);
+  await page.reload(); await idle(); assert.equal(await row(1).locator('.result-total').innerText(), '5');
   checked('Échec de sauvegarde : CSV de secours disponible, fermeture prévenue, relance des écritures puis restauration des dernières notes');
   const tampered = await backup('before-tamper.json');
   await page.evaluate(async () => {

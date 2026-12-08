@@ -1,3 +1,4 @@
+const { renameCurrentExam } = require('./exam-backup.cjs');
 /* Local browser checks for exam cards: duplication, full backup and deletion. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -110,7 +111,7 @@ async function main() {
   assert.equal(await page.locator('#configurationContent').isVisible(), true);
   assert.equal(await page.locator('#configurationTab').getAttribute('data-complete'), 'true');
   assert.equal(await page.evaluate(() => String(ExamStore.batchCounts(document.getElementById('editorView').dataset.examId).copyCount)), '0');
-  await page.locator('#examTitle').fill('Nouvelle session');
+  await renameCurrentExam(page, 'Nouvelle session');
   await page.locator('#zoneList .zone-item').nth(1).click();
   await page.locator('#expectedAnswer').fill('Attendu modifié dans la copie.'); await library();
   assert.deepEqual((await state()).exams.find(e => e.id === 'source'), source);
@@ -147,7 +148,7 @@ async function main() {
   const bounds = await card('source').boundingBox(), icon = await card('source').locator('.exam-duplicate').boundingBox();
   assert.ok(icon.y + icon.height <= bounds.y + bounds.height && icon.y > bounds.y + bounds.height / 2);
   await page.screenshot({ path: path.join(output, 'exam-duplication-mobile.png'), fullPage: true });
-  assert.equal(await card('source').locator('.exam-card-action').count(), 3);
+  assert.equal(await card('source').locator('.exam-card-actions .exam-card-action').count(), 3);
   checked('Trois icônes en bas de chaque carte, affichage à 390 pixels sans débordement horizontal');
 
   const beforeDelete = await state();

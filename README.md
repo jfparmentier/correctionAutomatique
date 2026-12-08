@@ -21,14 +21,14 @@ dans un JavaScript chargé par le navigateur est accessible aux visiteurs.
 
 ## Préparer un examen
 
-1. Cliquer sur la carte **+** dans **Mes examens**, ou sur **Créer un examen** dans la liste vide, et saisir son nom. Le titre reste modifiable dans le menu de gauche.
+1. Cliquer sur la carte **+** dans **Mes examens**, ou sur **Créer un examen** dans la liste vide, et saisir son nom. Le crayon à droite du titre, dans **Mes examens**, permet de renommer l’examen. Le titre du menu de gauche est un simple affichage.
 2. Importer la **feuille réponse vierge en PDF**, ou la déposer dans le lecteur. Les PDF multipages sont pris en charge, jusqu'à 80 Mo.
 3. Choisir **Prénom Nom** dans la liste des zones puis tracer un cadre autour de l'emplacement de l'identité. Une seule zone d'identité est conservée pour l'examen.
 4. Cliquer sur **Ajouter une question**, sous la liste des zones, puis tracer sa zone de réponse. Plusieurs questions peuvent occuper la même page. Chaque question a une zone sur une page.
 5. Renseigner l'intitulé, l'énoncé, la description de la réponse attendue, les points et les critères du barème.
 6. Ajouter les autres questions. Cliquer sur une question dans la liste pour retrouver sa page et sa configuration.
 
-Les champs sont sauvegardés automatiquement, même s'ils sont encore incomplets. La mention **Prêt pour les copies** apparaît lorsque le PDF, l'identité et au moins une question sont entièrement configurés. Les onglets **Copies**, **Attribution**, **Correction**, puis **Résultats et exports**, permettent d’importer, d’identifier, de corriger les copies et d’exporter les notes.
+Les champs sont sauvegardés automatiquement, même s'ils sont encore incomplets. La coche **Configuration** apparaît lorsque le PDF, l'identité et au moins une question sont entièrement configurés. Les onglets **Copies**, **Attribution**, **Correction**, puis **Résultats et exports**, permettent d’importer, d’identifier, de corriger les copies et d’exporter les notes.
 
 Le logo **copies**, en haut du menu de gauche, ramène à **Mes examens**. Les étapes de l’examen sont accessibles dans ce menu, avec **Réglages GPT** tout en bas. Une coche indique les étapes complètes ou validées ; elle est recalculée si les zones, les attributions ou les corrections changent.
 
@@ -61,7 +61,7 @@ Les lots restent dans leur ordre d’import. Le même PDF n’est pas ajouté de
 
 ### Vérifier le découpage
 
-Dans **Vérifier le découpage**, chaque ligne contient les pages source d’une copie. Leur ordre est celui des pages du gabarit : `4, 3` inverse les deux pages d’une copie. Les virgules, espaces, points-virgules et plages comme `1-3` sont acceptés.
+Le panneau **Vérifier le découpage** est replié après l’importation. Ouvrez-le pour consulter ou modifier les groupes : chaque ligne contient les pages source d’une copie. Leur ordre est celui des pages du gabarit : `4, 3` inverse les deux pages d’une copie. Les virgules, espaces, points-virgules et plages comme `1-3` sont acceptés.
 
 - Ajouter ou retirer des groupes de copies, puis **Appliquer le découpage**.
 - Renseigner les pages de garde ou pages blanches dans **Pages ignorées**. **Recalculer les groupes** reforme des groupes réguliers en écartant ces pages ; appliquer ensuite ce découpage.
@@ -172,6 +172,8 @@ Le CSV contient : le lot et le numéro de copie ; le nom et le prénom attribué
 
 Format : UTF-8 avec BOM pour les accents, séparateur point-virgule, fins de ligne CRLF et décimales avec virgule. Les guillemets, points-virgules et commentaires multilignes sont conservés. Les textes pouvant être interprétés comme des formules de tableur sont préfixés par une apostrophe. Le CSV contient les résultats ; la sauvegarde JSON est nécessaire pour restaurer les PDF, les zones et l’historique des corrections.
 
+Le tableau affiche le total juste après le nom de l’étudiant, avant les questions. Cliquer sur un titre de colonne trie toute la sélection par ordre croissant ; un second clic inverse le tri. Le tri **Étudiant** utilise uniquement le nom de famille. Les notes absentes restent à la fin.
+
 Les statistiques au-dessus du tableau portent sur les notes totales disponibles dans la sélection, sur toutes les pages. Les notes absentes sont exclues ; un zéro reste une note. L’écart-type est celui de l’ensemble des notes (division par leur nombre). Les filtres du tableau ne limitent pas les exports.
 
 ## Export PDF annoté
@@ -194,7 +196,7 @@ Chaque examen est indépendant. IndexedDB conserve ses métadonnées et ses PDF 
 
 Revenir au même fichier `index.html`, dans le même navigateur et le même profil, restaure les examens et le dernier examen ouvert. Si des données ne sont pas enregistrées ou si une correction est en cours, l’application demande au navigateur de prévenir avant une fermeture ou un rechargement.
 
-L’icône de téléchargement de chaque carte dans **Mes examens** sauvegarde le gabarit, tous les PDF des lots, les zones, les groupes, leurs ajustements, la liste d’étudiants, les attributions, les notes et les justifications dans un JSON. Cette sauvegarde complète porte toujours sur tout l’examen, même si les résultats sont filtrés. **Exporter ce lot**, dans Copies, sauvegarde un seul lot avec le gabarit et la configuration nécessaires pour le restaurer comme examen indépendant. Les sauvegardes sont limitées à 512 Mo ; exporter les lots séparément au-delà. Chaque PDF importé reste limité à 80 Mo. **Importer une sauvegarde**, depuis Mes examens, crée un nouvel examen indépendant sans écraser un examen existant. Les identifiants des examens, questions, lots et copies sont renouvelés à l’import. Les ajustements et les notes des questions, ainsi que les rattachements des copies aux étudiants, sont remappés vers leurs nouveaux identifiants. Le format reste la version 3 ; les sauvegardes de la version 2 et du prototype restent importables.
+L’icône de téléchargement de chaque carte dans **Mes examens** sauvegarde le gabarit, tous les PDF des lots, les zones, les groupes, leurs ajustements, la liste d’étudiants, les attributions, les notes et les justifications dans un JSON. Cette sauvegarde complète porte toujours sur tout l’examen, même si les résultats sont filtrés. Les sauvegardes sont limitées à 512 Mo. Chaque PDF importé reste limité à 80 Mo. **Importer une sauvegarde**, depuis Mes examens, crée un nouvel examen indépendant sans écraser un examen existant. Les identifiants des examens, questions, lots et copies sont renouvelés à l’import. Les ajustements et les notes des questions, ainsi que les rattachements des copies aux étudiants, sont remappés vers leurs nouveaux identifiants. Le format reste la version 3 ; les sauvegardes de la version 2 et du prototype restent importables.
 
 
 Si IndexedDB est refusé ou si une écriture de lot échoue (par exemple faute d’espace), l’application l’indique et conserve les données en mémoire : exporter chaque examen avant de fermer. Une nouvelle sauvegarde de lot réessaie aussi de conserver son PDF source si une première écriture a échoué. Exporter également avant de déplacer le dossier, d'effacer les données du navigateur ou de changer de profil. Éviter la navigation privée pour conserver les examens.
@@ -261,6 +263,7 @@ node tests/grading.cjs
 node tests/grading-concurrency.cjs
 node tests/results.cjs
 node tests/results-statistics.cjs
+node tests/results-sorting.cjs
 node tests/pdf-export.cjs
 node tests/alignment.cjs
 node tests/prototype.cjs

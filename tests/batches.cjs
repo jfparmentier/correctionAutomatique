@@ -56,9 +56,10 @@ async function preview(index = 0) {
   await page.locator('#copyCards .copy-card').nth(index).click();
   await page.waitForFunction(() => !document.getElementById('copyPreview').hidden && !document.getElementById('copySelect').disabled);
 }
-async function change(id, value) { await page.locator(`#${id}`).fill(String(value)); await page.locator(`#${id}`).dispatchEvent('change'); await idle(); }
-async function backup(name, single = false) {
-  const download = single ? await (async () => { const event = page.waitForEvent('download'); await page.locator('#exportSingleBatch').click(); return event; })() : await downloadExamBackup(page);
+async function openGrouping() { if (!await page.locator('#batchGrouping').evaluate(el => el.open)) await page.locator('#batchGrouping summary').click(); }
+async function change(id, value) { if (await page.locator(`#${id}`).evaluate(el => !!el.closest('#batchGrouping'))) await openGrouping(); await page.locator(`#${id}`).fill(String(value)); await page.locator(`#${id}`).dispatchEvent('change'); await idle(); }
+async function backup(name) {
+  const download = await downloadExamBackup(page);
   const filename = path.join(temporary, name); await download.saveAs(filename); return { filename, data: JSON.parse(await fs.readFile(filename, 'utf8')) };
 }
 async function coreState() {
@@ -124,19 +125,19 @@ async function main() {
   checked('Validation explicite du lot et nouvelle vérification requise après ajustement');
   await page.evaluate(() => { window.scrollTo(0, 0); document.activeElement?.blur(); });
   await page.screenshot({ path: path.join(output, 'batches-preview.png'), fullPage: true });
-  await page.locator('#batchGrouping').evaluate(n => { n.open = true; });
+  await openGrouping();
   await page.locator('#groupingRows input').nth(1).fill('1, 2'); await page.locator('#applyGrouping').click();
   assert.match(await page.locator('#batchNotice').innerText(), /plusieurs fois/); assert.equal(await page.locator('#validateBatch').isDisabled(), true); await save();
   await context.close(); await launch(profile); await idle();
   assert.equal(await page.locator('#groupingRows input').nth(1).inputValue(), '1, 2');
   const draftBackup = await backup('draft.json'); assert.deepEqual(draftBackup.data.batches[0].batch.copies[1].pages, [3, 4]);
   assert.equal(draftBackup.data.batches[0].batch.groupingDraft.rows[1].text, '1, 2');
-  await page.locator('#groupingRows input').nth(1).fill('4, 3'); await page.locator('#applyGrouping').click(); await save();
+  await openGrouping(); await page.locator('#groupingRows input').nth(1).fill('4, 3'); await page.locator('#applyGrouping').click(); await save();
   const reordered = await backup('reordered.json'); assert.deepEqual(reordered.data.batches[0].batch.copies[1].pages, [4, 3]);
   checked('Doublons refusés ; brouillon conservé après fermeture ; ordre des pages modifiable sans perte du découpage appliqué');
-  await page.locator('#groupingRows .grouping-row').last().locator('button').click(); await page.locator('#applyGrouping').click();
+  await openGrouping(); await page.locator('#groupingRows .grouping-row').last().locator('button').click(); await page.locator('#applyGrouping').click();
   assert.match(await page.locator('#groupingStatus').innerText(), /non attribuées/); assert.equal(await page.locator('#validateBatch').isDisabled(), true);
-  await page.locator('#addCopyRow').click(); await page.locator('#groupingRows input').last().fill('7, 8'); await page.locator('#applyGrouping').click();
+  await openGrouping(); await page.locator('#addCopyRow').click(); await page.locator('#groupingRows input').last().fill('7, 8'); await page.locator('#applyGrouping').click();
   await page.locator('#validateBatch').click(); await save();
   checked('Pages non attribuées signalées et ajout/retrait manuel des groupes de copies');
   await page.locator('#configurationTab').click(); await page.waitForFunction(() => !document.getElementById('importButton').disabled);
@@ -151,7 +152,7 @@ async function main() {
   assert.equal(await page.locator('#batchList button').count(), 1);
   await upload({ name: 'complement.pdf', mimeType: 'application/pdf', buffer: syntheticPDF(5, 'Complement') }, 2);
   assert.equal(await page.locator('#copyCards .copy-card').count(), 3); assert.equal(await page.locator('#validateBatch').isDisabled(), true);
-  await page.locator('#excludedPages').fill('5'); await page.locator('#rebuildGroups').click(); await page.locator('#applyGrouping').click(); await save();
+  await openGrouping(); await page.locator('#excludedPages').fill('5'); await page.locator('#rebuildGroups').click(); await page.locator('#applyGrouping').click(); await save();
   assert.equal(await page.locator('#copyCards .copy-card').count(), 2); await page.locator('#validateBatch').click();
   await page.locator('#batchTitle').fill('Lot complémentaire'); await save();
   assert.equal(await page.evaluate(() => String(ExamStore.batchCounts(document.getElementById('editorView').dataset.examId).copyCount)), '6');
@@ -159,12 +160,11 @@ async function main() {
   await upload([{ name: 'invalide.pdf', mimeType: 'application/pdf', buffer: Buffer.from('pas un PDF') }, { name: 'dernier.pdf', mimeType: 'application/pdf', buffer: syntheticPDF(4, 'Dernier lot') }], 3);
   assert.match(await page.locator('#batchNotice').innerText(), /invalide/); assert.equal(await page.evaluate(() => String(ExamStore.batchCounts(document.getElementById('editorView').dataset.examId).copyCount)), '8');
   checked('Import de plusieurs fichiers : fichier invalide isolé, autres lots conservés');
-  const single = await backup('single.json', true); assert.equal(single.data.batches.length, 1);
   const full = await backup('all.json'); assert.equal(full.data.batches.length, 3); assert.equal(JSON.stringify(full.data).includes(fakeKey), false);
   await context.close(); await launch(profile); await idle();
   assert.equal(await page.locator('#batchList button').count(), 3); assert.equal(await page.evaluate(() => String(ExamStore.batchCounts(document.getElementById('editorView').dataset.examId).copyCount)), '8');
   await page.locator('#batchList button').first().click(); await idle(); await preview(); assert.equal(await page.locator('#copyAngle').inputValue(), '1.1');
-  checked('Fermeture et relance : tous les lots, groupes, validations et ajustements restaurés ; export complet ou par lot');
+  checked('Fermeture et relance : tous les lots, groupes, validations et ajustements restaurés ; export complet');
   await library(); await importExam(full.filename); await copiesTab();
   assert.equal(await page.locator('#batchList button').count(), 3);
   const restored = await backup('restored.json');

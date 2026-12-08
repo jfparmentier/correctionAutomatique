@@ -32,7 +32,7 @@
   <aside class="sidebar">
     <button id="libraryButton" class="brand" type="button" aria-label="copies — Afficher mes examens" disabled><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M8 5h14l4 4v19H8V5M4 23V2h15"/><path class="check" d="m12 17 4 4 7-8"/></svg></span><span>copies<span class="brand-sub">L’atelier de correction</span></span></button>
     <div class="sidebar-rule"></div>
-    <div id="sidebarExam" class="sidebar-exam" hidden><textarea id="examTitle" class="sidebar-exam-title" rows="1" maxlength="200" aria-label="Titre de l’examen" spellcheck="false"></textarea></div>
+    <div id="sidebarExam" class="sidebar-exam" hidden><h2 id="examTitle" class="sidebar-exam-title"></h2></div>
     <nav class="exam-steps" aria-label="Étapes de l’examen">
       <button id="configurationTab" class="sidebar-step" type="button" data-exam-step="configuration" aria-pressed="false" disabled><span>Configuration</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
       <button id="batchesTab" class="sidebar-step" type="button" data-exam-step="copies" aria-pressed="false" disabled><span>Copies</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
@@ -40,7 +40,7 @@
       <button id="gradingTab" class="sidebar-step" type="button" data-exam-step="grading" aria-pressed="false" disabled><span>Correction</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
       <button id="resultsTab" class="sidebar-step" type="button" data-exam-step="results" aria-pressed="false" disabled><span>Résultats</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
     </nav>
-    <div class="sidebar-footer"><button id="settingsButton" class="button secondary" type="button" disabled>Réglages GPT</button></div>
+    <div class="sidebar-footer"><button id="settingsButton" class="sidebar-step" type="button" disabled>Réglages GPT</button></div>
   </aside>
   <main>
     <div class="workspace">
@@ -92,6 +92,7 @@
   <output id="saveStatus" hidden></output>
   <input id="batchInput" type="file" accept="application/pdf,.pdf" multiple hidden><input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden><input id="backupInput" type="file" accept="application/json,.json" hidden>
   <dialog id="createDialog"><form id="createForm"><p class="eyebrow">NOUVEL EXAMEN</p><h2 id="newExamTitleLabel">Nom de l’examen</h2><input id="newExamTitle" class="full-input" required maxlength="200" aria-labelledby="newExamTitleLabel" placeholder="Ex. Thermodynamique — Décembre 2026" autofocus><div class="dialog-actions"><button class="button secondary" type="button" data-close="createDialog">Annuler</button><button id="createExamSubmit" class="button primary" type="submit">Créer l’examen</button></div></form></dialog>
+  <dialog id="renameDialog"><form id="renameForm"><h2>Renommer l’examen</h2><label class="field-label" for="renameExamTitle">Nom de l’examen</label><input id="renameExamTitle" class="full-input" required maxlength="200" autofocus><div class="dialog-actions"><button class="button secondary" type="button" data-close="renameDialog">Annuler</button><button id="renameExamSubmit" class="button primary" type="submit">Enregistrer</button></div></form></dialog>
   <dialog id="settingsDialog"><form id="settingsForm">
     <p class="eyebrow">APPELS À LA DEMANDE</p><h2>Réglages GPT</h2>
     <p>La génération est facultative. Vous pouvez remplir tous les champs manuellement.</p>

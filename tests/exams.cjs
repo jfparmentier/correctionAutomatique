@@ -1,4 +1,4 @@
-const { downloadExamBackup } = require('./exam-backup.cjs');
+const { downloadExamBackup, renameCurrentExam } = require('./exam-backup.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -29,7 +29,7 @@ async function saved() { await page.waitForFunction(() => document.getElementByI
 async function create(title, button = '#createExamCard') {
   if (await page.locator('#libraryView').isHidden()) await page.locator('#libraryButton').click();
   await page.locator(button).click(); await page.locator('#newExamTitle').fill(title); await page.locator('#createExamSubmit').click();
-  await page.waitForFunction(title => document.getElementById('examTitle').value === title && !document.getElementById('importButton').disabled, title);
+  await page.waitForFunction(title => document.getElementById('examTitle').textContent === title && !document.getElementById('importButton').disabled, title);
 }
 async function draw(mode, x, y, w, h) {
   await page.locator('#viewerViewport').scrollIntoViewIfNeeded();
@@ -105,13 +105,13 @@ async function main() {
   assert.ok(Math.abs(geometry.data.exam.nameRegion.w - .5) < .00001);
   assert.ok(geometry.data.exam.questions[0].region.x > .12);
   checked('Zones multipages, sélection depuis la liste, zoom et déplacement sans créer de question supplémentaire');
-  await page.locator('#examTitle').fill('Thermodynamique — Session A'); await saved();
+  await renameCurrentExam(page, 'Thermodynamique — Session A'); await saved();
   assert.deepEqual(requests.filter(u => /^https?:/.test(u)), []);
   await page.screenshot({ path: path.join(output, 'exams-editor.png'), fullPage: true });
   checked('Configuration manuelle sans appel réseau et renommage sauvegardé');
   await create('Deuxième examen'); assert.equal(await page.locator('#zoneList .zone-item').count(), 1); assert.equal(await page.locator('#paper').isVisible(), false);
   await page.locator('#libraryButton').click(); await page.locator('.exam-card-open').filter({ hasText: 'Thermodynamique — Session A' }).click();
-  await page.waitForFunction(() => document.getElementById('examTitle').value.includes('Session A') && !document.getElementById('importButton').disabled);
+  await page.waitForFunction(() => document.getElementById('examTitle').textContent.includes('Session A') && !document.getElementById('importButton').disabled);
   await page.locator('#zoneList .zone-item').nth(1).click(); assert.equal(await page.locator('#questionTitle').inputValue(), 'Diagramme P-V');
   checked('Examens indépendants : changer d’examen conserve son PDF, ses questions et ses barèmes');
   await page.locator('#settingsButton').click(); await page.locator('#apiKey').fill(key); await page.locator('#settingsForm button[type=submit]').click();
@@ -188,7 +188,7 @@ async function main() {
   }, key);
   assert.equal(storedSecret, false);
   await context.close(); await launch(path.join(temporary, 'main-profile'));
-  assert.equal(await page.locator('#examTitle').inputValue(), 'Thermodynamique — Session A'); assert.equal(await page.locator('#zoneList .zone-item').count(), 4);
+  assert.equal(await page.locator('#examTitle').textContent(), 'Thermodynamique — Session A'); assert.equal(await page.locator('#zoneList .zone-item').count(), 4);
   await page.locator('#zoneList .zone-item').nth(1).click(); assert.equal(await page.locator('#expectedAnswer').inputValue(), 'Réponse proposée pour le diagramme.');
   await page.locator('#settingsButton').click(); assert.equal((await page.locator('#apiKey').inputValue()).length, 0); await page.locator('[data-close=settingsDialog]').click();
   checked('Fermeture et relance : tous les examens restaurés ; clé absente d’IndexedDB, des exports et de la session suivante');

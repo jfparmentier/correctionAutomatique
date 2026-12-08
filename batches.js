@@ -55,14 +55,14 @@
           <aside class="batch-list-panel"><p class="sidebar-label">LOTS IMPORTÉS</p><div id="batchList"></div></aside>
           <div class="batch-content">
             <div class="batch-detail-heading"><div><label class="field-label" for="batchTitle">Titre du lot</label><input id="batchTitle" class="batch-title" maxlength="150"><p id="batchSource" class="field-help"></p></div><span id="batchReadiness" class="readiness"></span></div>
-            <details id="batchGrouping" class="grouping-panel" open><summary>Vérifier le découpage <span id="groupingSummary"></span></summary><p id="groupingHelp" class="field-help"></p><div id="groupingRows" class="grouping-rows"></div><button id="addCopyRow" type="button" class="text-button">Ajouter une copie</button><label class="field-label" for="excludedPages">Pages ignorées (facultatif)</label><input id="excludedPages" class="full-input" placeholder="Ex. 1, 9-10"><p class="field-help">Indiquez les pages de garde ou les pages blanches à écarter. Dans chaque copie, l’ordre saisi correspond à celui du gabarit.</p><div class="grouping-actions"><button id="rebuildGroups" class="button secondary" type="button">Recalculer les groupes</button><button id="applyGrouping" class="button primary" type="button">Appliquer le découpage</button></div><div id="groupingStatus" class="grouping-status" role="status"></div></details>
+            <details id="batchGrouping" class="grouping-panel"><summary>Vérifier le découpage <span id="groupingSummary"></span></summary><p id="groupingHelp" class="field-help"></p><div id="groupingRows" class="grouping-rows"></div><button id="addCopyRow" type="button" class="text-button">Ajouter une copie</button><label class="field-label" for="excludedPages">Pages ignorées (facultatif)</label><input id="excludedPages" class="full-input" placeholder="Ex. 1, 9-10"><p class="field-help">Indiquez les pages de garde ou les pages blanches à écarter. Dans chaque copie, l’ordre saisi correspond à celui du gabarit.</p><div class="grouping-actions"><button id="rebuildGroups" class="button secondary" type="button">Recalculer les groupes</button><button id="applyGrouping" class="button primary" type="button">Appliquer le découpage</button></div><div id="groupingStatus" class="grouping-status" role="status"></div></details>
             <p id="batchAlignmentStatus" class="field-help alignment-summary"></p><div class="batch-review-bar"><span id="batchReviewHelp"></span><div class="batch-import-actions"><button id="alignBatchButton" class="button secondary" type="button">Recaler ce lot</button><button id="validateBatch" class="button primary" type="button">Valider le lot</button></div></div>
             <div id="copyGallery"><div class="gallery-heading"><h3>Copies du lot</h3><div><button id="galleryPrevious" class="text-button" type="button">Précédentes</button><span id="galleryLabel"></span><button id="galleryNext" class="text-button" type="button">Suivantes</button></div></div><div id="copyCards" class="copy-cards"></div></div>
             <section id="copyPreview" hidden><div class="copy-preview-heading"><button id="backToGallery" class="text-button" type="button">Toutes les copies</button><div class="copy-navigation"><button id="previousCopy" class="text-button" type="button">Copie précédente</button><select id="copySelect" aria-label="Copie affichée"></select><button id="nextCopy" class="text-button" type="button">Copie suivante</button></div></div>
               <div class="copy-workbench"><section class="viewer-panel"><div class="viewer-toolbar"><div class="page-navigation"><button id="previousCopyPage" class="icon-button" type="button" aria-label="Page précédente de la copie">‹</button><span id="copyPageLabel"></span><button id="nextCopyPage" class="icon-button" type="button" aria-label="Page suivante de la copie">›</button></div><div class="zoom-controls"><button id="copyZoomOut" class="icon-button" type="button" aria-label="Réduire le scan">−</button><button id="copyZoomIn" class="icon-button" type="button" aria-label="Agrandir le scan">+</button><button id="copyFit" class="text-button" type="button">Ajuster</button></div></div><div id="copyViewport" class="viewer-viewport"><div id="copyPaper" class="paper"><canvas id="copyCanvas" aria-label="Page de la copie scannée"></canvas><div id="copyZoneLayer" class="copy-zone-layer"><div id="copyOtherZones"></div><div id="copyActiveZone" class="selection-box" tabindex="0" role="group" aria-label="Zone de cette copie. Flèches pour déplacer, Maj pour accélérer." hidden><span id="copyActiveLabel" class="selection-label"></span><span class="handle nw" data-handle="nw"></span><span class="handle ne" data-handle="ne"></span><span class="handle sw" data-handle="sw"></span><span class="handle se" data-handle="se"></span></div></div></div></div><div id="copyPageSource" class="viewer-footer"></div></section>
               <aside class="copy-adjustments"><h3>Ajuster cette page</h3><button id="alignCopyPage" class="button secondary" type="button">Recaler cette page</button><p id="copyAlignmentStatus" class="field-help" role="status"></p><p class="field-help">Corrigez l’orientation du scan, puis alignez les cadres sur les réponses.</p><label class="field-label" for="copyRotation">Orientation du scan</label><select id="copyRotation" class="full-input"><option value="0">Originale</option><option value="90">+90°</option><option value="180">180°</option><option value="270">−90°</option></select><label class="field-label" for="copyAngle">Redressement fin (°)</label><input id="copyAngle" class="full-input" type="number" min="-10" max="10" step="0.1"><div class="alignment-grid"><label class="field-label">Horizontal (%)<input id="copyOffsetX" class="full-input" type="number" min="-25" max="25" step="0.1"></label><label class="field-label">Vertical (%)<input id="copyOffsetY" class="full-input" type="number" min="-25" max="25" step="0.1"></label></div><label class="field-label" for="copyScale">Échelle des cadres (%)</label><input id="copyScale" class="full-input" type="number" min="50" max="150" step="0.1"><button id="resetCopyPage" class="text-button" type="button">Réinitialiser cette page</button><hr><label class="field-label" for="copyZoneSelect">Zone à vérifier</label><select id="copyZoneSelect" class="full-input"></select><p id="copyZoneHelp" class="field-help"></p><div id="copyCropPanel" hidden><img id="copyCropImage" alt="Extrait de la copie après ajustement"><p id="copyCropDimensions" class="field-help"></p><div class="geometry-fields"><label>X (%)<input id="copyRegionX" type="number" min="0" max="100" step="0.1"></label><label>Y (%)<input id="copyRegionY" type="number" min="0" max="100" step="0.1"></label><label>Largeur (%)<input id="copyRegionW" type="number" min="0.1" max="100" step="0.1"></label><label>Hauteur (%)<input id="copyRegionH" type="number" min="0.1" max="100" step="0.1"></label></div><button id="resetCopyZone" class="text-button" type="button">Reprendre la zone du gabarit</button></div><p class="field-help">Les ajustements concernent cette page uniquement. Le gabarit et le PDF original sont conservés.</p></aside></div>
             </section>
-            <div class="batch-footer"><button id="exportSingleBatch" class="button secondary" type="button">Exporter ce lot</button><button id="deleteBatch" class="text-button danger-text" type="button">Supprimer ce lot</button></div>
+            <div class="batch-footer"><button id="deleteBatch" class="text-button danger-text" type="button">Supprimer ce lot</button></div>
           </div>
         </div>`;
       this.bind();
@@ -77,7 +77,7 @@
       $('importBatchButton').disabled = $('emptyBatchButton').disabled = busy || !this.exam?.template;
       $('cancelAlignment').hidden = !this.aligning; $('cancelAlignment').disabled = !this.aligning;
       if (!this.batch) return;
-      $('validateBatch').disabled = busy || this.draftDirty || C.reviewIssues(this.batch, this.exam).length > 0;
+      $('validateBatch').disabled = busy || this.draftDirty || (this.isReviewed(this.batch) && !this.saveError) || C.reviewIssues(this.batch, this.exam).length > 0;
       $('applyGrouping').disabled = busy || !this.draftDirty;
       $('alignBatchButton').disabled = busy || this.draftDirty;
       $('addCopyRow').disabled = busy || this.draft.rows.length >= this.batch.pageCount + 100;
@@ -165,7 +165,7 @@
         this.dirty = this.hooks.store.isBatchUnsaved(id); this.saveError = this.dirty && this.hooks.store.persistent;
         this.copyIndex = Math.max(0, this.batch.copies.findIndex(c => c.id === this.batch.view?.copyId));
         this.pageIndex = clamp(this.batch.view?.pageIndex || 0, 0, Math.max(0, (this.copy()?.pages.length || 1) - 1));
-        this.galleryPage = 0; this.selectedZone = ''; this.message(); this.renderDetail();
+        this.galleryPage = 0; this.selectedZone = ''; $('batchGrouping').open = false; this.message(); this.renderDetail();
       } catch (error) { this.message(error.message, true); }
       finally { if (nextPdf) void nextPdf.destroy(); this.setBusy(false); }
     }
@@ -174,7 +174,6 @@
       $('batchSource').textContent = `${this.batch.sourceName} · ${this.batch.pageCount} pages source`;
       this.draftDirty = !!this.batch.groupingDraft;
       this.draft = this.batch.groupingDraft ? structuredClone(this.batch.groupingDraft) : { rows: this.batch.copies.map(c => ({ id: c.id, text: c.pages.join(', ') })), excluded: this.batch.excludedPages.join(', ') };
-      $('batchGrouping').open = !this.isReviewed(this.batch);
       this.renderDraft(); this.renderStatus(); this.summary(); this.showGallery();
     }
     renderDraft() {
@@ -473,7 +472,7 @@
       });
       $('applyGrouping').addEventListener('click', () => this.applyDraft());
       $('validateBatch').addEventListener('click', async () => {
-        if (this.draftDirty || C.reviewIssues(this.batch, this.exam).length) return;
+        if (this.busy || this.externalBusy || !this.batch || this.draftDirty || (this.isReviewed(this.batch) && !this.saveError) || C.reviewIssues(this.batch, this.exam).length) return;
         this.batch.reviewedAt = new Date().toISOString(); this.batch.layoutKey = C.layoutKey(this.exam); this.markChanged(false); await this.flush(); this.summary(); $('batchGrouping').open = false; this.message('Lot validé. Les copies sont prêtes pour l’étape d’attribution des étudiants.');
       });
       $('deleteBatch').addEventListener('click', async () => {
@@ -485,7 +484,6 @@
           this.hooks.changed(); this.summary(); this.setBusy(false); if (this.list.length) await this.openBatch(this.list[0].id); this.message('Lot supprimé.');
         } catch (error) { this.message(`Suppression impossible : ${error.message}`, true); } finally { this.setBusy(false); }
       });
-      $('exportSingleBatch').addEventListener('click', () => this.hooks.export(this.batch?.id));
       $('galleryPrevious').addEventListener('click', () => { this.galleryPage--; this.renderGallery(); }); $('galleryNext').addEventListener('click', () => { this.galleryPage++; this.renderGallery(); });
       $('backToGallery').addEventListener('click', () => this.showGallery());
       $('copySelect').addEventListener('change', () => { void this.openCopy(Number($('copySelect').value)); });

@@ -11,6 +11,7 @@ async function downloadExamBackup(page) {
       batch: document.querySelector('#batchList button.active')?.dataset.batchId,
       copy: visible(document.getElementById('copySelect')) ? document.getElementById('copySelect').value : null,
       copyPage: Number(document.getElementById('copyPageLabel').textContent.match(/Page (\d+)/)?.[1]) || 1,
+      groupingOpen: document.getElementById('batchGrouping').open,
       controls: [...document.querySelectorAll('#editorView select,#editorView input[type="search"]')].filter(visible).map(element => ({ id: element.id, value: element.value, select: element.tagName === 'SELECT' })),
       page: start ? Math.floor((start - 1) / pagination[1]) : 0
     };
@@ -26,6 +27,7 @@ async function downloadExamBackup(page) {
   }
   if (state.step === 'copies' && state.batch) {
     await page.locator(`#batchList [data-batch-id="${state.batch}"]`).click(); await idle();
+    if (state.groupingOpen) await page.locator('#batchGrouping summary').click();
     if (state.copy !== null) {
       await page.locator('#copyCards .copy-card').nth(Number(state.copy)).click(); await idle();
       for (let index = 1; index < state.copyPage; index++) { await page.locator('#nextCopyPage').click(); await idle(); }
@@ -43,4 +45,14 @@ async function downloadExamBackup(page) {
   for (let index = 0; next && index < state.page; index++) { await page.locator(`#${next}`).click(); await idle(); }
   return download;
 }
-module.exports = { downloadExamBackup };
+async function renameCurrentExam(page, title) {
+  const id = await page.locator('#editorView').getAttribute('data-exam-id');
+  const zone = await page.evaluate(() => document.querySelector('#zoneList .zone-item.active')?.dataset.zone || null);
+  const idle = () => page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
+  await page.locator('#libraryButton').click(); await idle();
+  const card = page.locator(`.exam-card[data-exam-id="${id}"]`);
+  await card.locator('.exam-rename').click(); await page.locator('#renameExamTitle').fill(title); await page.locator('#renameExamSubmit').click(); await idle();
+  await card.locator('.exam-card-open').click(); await idle();
+  if (zone && await page.locator('#configurationContent').isVisible()) { await page.locator(`#zoneList [data-zone="${zone}"]`).click(); await idle(); }
+}
+module.exports = { downloadExamBackup, renameCurrentExam };

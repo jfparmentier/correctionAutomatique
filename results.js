@@ -7,7 +7,7 @@
   const name = r => { const person = r.assignedIdentity || r.identity || r.read; return [person?.firstName, person?.lastName].filter(Boolean).join(' ') || 'Identité à attribuer'; };
   window.ResultsWorkspace = class {
     constructor(hooks) {
-      this.hooks = hooks; this.exam = null; this.batches = []; this.report = { rows: [] }; this.filtered = []; this.page = 0; this.busy = false; this.externalBusy = false; this.exportingPDF = false;
+      this.hooks = hooks; this.exam = null; this.batches = []; this.report = { rows: [] }; this.filtered = []; this.page = 0; this.sortKey = null; this.sortDirection = 1; this.busy = false; this.externalBusy = false; this.exportingPDF = false;
       $('resultsView').innerHTML = `
         <div class="batch-heading"><div><h2>Résultats et exports</h2><p id="resultsSummary" class="intro"></p></div></div>
         <div id="resultsNotice" class="notice" role="status" hidden></div>
@@ -34,9 +34,16 @@
       this.report = await ResultsCore.build(exam, batches);
       $('resultsBatch').replaceChildren(new Option('Tous les lots', '')); for (const batch of batches) $('resultsBatch').add(new Option(batch.title, batch.id));
       $('pdfExportStatus').textContent = '';
-      $('resultsState').value = 'all'; $('resultsSearch').value = ''; this.page = 0; this.message();
+      $('resultsState').value = 'all'; $('resultsSearch').value = ''; this.page = 0; this.sortKey = null; this.sortDirection = 1; this.message();
       $('resultsSummary').textContent = `${this.report.rows.length} copie(s) · ${this.report.complete} complète(s) · ${this.report.warnings} avec signalement(s) · total sur ${fmt(this.report.maximum)}`;
-      const header = el('tr'); for (const label of ['Copie', 'Étudiant', 'Lot', ...exam.questions.map((q, i) => `Q${i + 1} / ${fmt(q.maxPoints)}`), 'Total', 'État']) { const th = el('th', '', label); th.scope = 'col'; header.append(th); } $('resultsHead').replaceChildren(header);
+      const header = el('tr');
+      for (const [key, label] of [['copy', 'Copie'], ['student', 'Étudiant'], ['total', 'Total'], ...exam.questions.map((q, i) => [`question:${q.id}`, `Q${i + 1} / ${fmt(q.maxPoints)}`]), ['state', 'État']]) {
+        const th = el('th'), button = el('button', 'result-sort'); th.scope = 'col'; th.dataset.sortKey = key; button.type = 'button';
+        const arrow = el('span', 'sort-arrow', '↕'); arrow.setAttribute('aria-hidden', 'true'); button.append(el('span', '', label), arrow);
+        button.addEventListener('click', () => { this.sortDirection = this.sortKey === key ? -this.sortDirection : 1; this.sortKey = key; this.page = 0; this.filter(); });
+        th.append(button); header.append(th);
+      }
+      $('resultsHead').replaceChildren(header);
       this.filter();
     }
     close() { this.exam = null; this.batches = []; this.report = { rows: [] }; this.filtered = []; $('resultsRows').replaceChildren(); }
@@ -51,9 +58,16 @@
     filter() {
       const batch = $('resultsBatch').value, state = $('resultsState').value, search = IdentityCore.normalize($('resultsSearch').value);
       this.filtered = this.report.rows.filter(r => (!batch || r.batch.id === batch) && (!search || IdentityCore.normalize(`${r.number} ${name(r)} ${r.batch.title}`).includes(search)) && (state === 'all' || (state === 'complete' ? r.complete : state === 'incomplete' ? !r.complete : r.warnings.length)));
+      if (this.sortKey) this.filtered = ResultsCore.sortRows(this.filtered, this.sortKey, this.sortDirection);
       this.page = Math.min(this.page, Math.max(0, Math.ceil(this.filtered.length / 20) - 1)); this.render();
     }
     render() {
+      for (const th of $('resultsHead').querySelectorAll('th')) {
+        const active = th.dataset.sortKey === this.sortKey;
+        th.setAttribute('aria-sort', active ? this.sortDirection === 1 ? 'ascending' : 'descending' : 'none');
+        th.querySelector('.sort-arrow').textContent = active ? this.sortDirection === 1 ? '↑' : '↓' : '↕';
+        th.querySelector('button').title = `Trier par ordre ${active && this.sortDirection === 1 ? 'décroissant' : 'croissant'}`;
+      }
       $('resultsRows').replaceChildren(); const visible = this.filtered.slice(this.page * 20, (this.page + 1) * 20);
       const stats = ResultsCore.statistics(this.filtered);
       $('resultsScope').textContent = `${this.filtered.length} copie(s) affichée(s) · ${stats.count} note(s) totale(s) disponible(s).`;
@@ -64,16 +78,17 @@
         const tr = el('tr'); tr.dataset.copyId = row.copy.id; tr.dataset.copyNumber = row.number;
         tr.append(el('td', '', String(row.number)));
         const student = el('td'), identity = el('button', 'result-student', name(row)); identity.type = 'button'; identity.addEventListener('click', () => this.hooks.identity(row.batch.id, row.copy.id));
-        student.append(identity, el('small', 'result-secondary', row.identityState)); tr.append(student, el('td', 'result-lot', row.batch.title));
+        const total = el('td', 'result-total', fmt(row.total));
+        student.append(identity); tr.append(student, total);
         for (const [i, grade] of row.grades.entries()) {
           const td = el('td', 'result-mark'), button = el('button', `result-score${grade.result ? '' : ' missing'}`, fmt(grade.score)); button.type = 'button'; button.title = grade.comment || grade.state; button.setAttribute('aria-label', `Copie ${row.number}, Q${i + 1} : ${fmt(grade.score)}. Voir la correction`);
-          button.addEventListener('click', () => this.hooks.question(grade.questionId, row.batch.id, row.copy.id)); td.append(button, el('small', 'result-secondary', grade.state)); tr.append(td);
+          button.addEventListener('click', () => this.hooks.question(grade.questionId, row.batch.id, row.copy.id)); td.append(button); tr.append(td);
         }
-        const total = el('td', 'result-total', row.total == null ? '—' : `${fmt(row.total)} / ${fmt(row.maximum)}`), state = el('td', 'result-status');
+        const state = el('td', 'result-status');
         state.append(el('span', `readiness${row.complete ? ' ready' : ''}`, row.complete ? 'Complet' : 'À compléter'));
         if (row.issues.length) state.append(el('p', '', row.issues.join(' · ')));
         if (row.warnings.length) { const details = el('details'); details.append(el('summary', '', `${row.warnings.length} signalement(s)`)); for (const warning of row.warnings) details.append(el('p', '', warning)); state.append(details); }
-        tr.append(total, state); $('resultsRows').append(tr);
+        tr.append(state); $('resultsRows').append(tr);
       }
       this.sync();
     }

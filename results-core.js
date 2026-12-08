@@ -51,6 +51,22 @@
     const middle = Math.floor(values.length / 2);
     return { count: values.length, minimum: values[0], median: values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2, maximum: values[values.length - 1], mean, standardDeviation: Math.sqrt(Math.max(0, squares / values.length)) };
   }
+  function sortRows(rows, key, direction = 1) {
+    const collator = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
+    const value = row => {
+      if (key === 'copy') return row.number;
+      if (key === 'total') return row.total;
+      if (key === 'state') return row.complete ? 'Complet' : 'À compléter';
+      if (key === 'student') { const person = row.assignedIdentity || row.identity || row.read; return person?.lastName?.trim() || null; }
+      return row.grades.find(grade => `question:${grade.questionId}` === key)?.score ?? null;
+    };
+    return rows.slice().sort((a, b) => {
+      const left = value(a), right = value(b);
+      if (left == null || right == null) return left == null && right == null ? a.number - b.number : left == null ? 1 : -1;
+      const compared = typeof left === 'number' && typeof right === 'number' ? left - right : collator.compare(left, right);
+      return compared * direction || a.number - b.number;
+    });
+  }
   function csvCell(value) {
     let text = value == null ? '' : typeof value === 'number' ? String(value).replace('.', ',') : String(value);
     // Keep untrusted names and model comments as spreadsheet text.
@@ -76,5 +92,5 @@
     return '\uFEFF' + lines.join('\r\n') + '\r\n';
   }
   const filename = title => `${title.replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 80) || 'examen'}_notes.csv`;
-  window.ResultsCore = { build, statistics, csv, csvCell, filename };
+  window.ResultsCore = { build, statistics, sortRows, csv, csvCell, filename };
 })();
