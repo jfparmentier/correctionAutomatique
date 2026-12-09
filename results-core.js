@@ -28,7 +28,7 @@
           if (!result) issues.push(`Q${i + 1} : ${state.toLocaleLowerCase('fr')}`);
           if (result && !data.confirmedCurrent && record.automatic.needsReview) warnings.push(`Q${i + 1} : ${record.automatic.reviewReason}`);
           if (currentError) warnings.push(`Q${i + 1}, dernière tentative : ${record.error.message}`);
-          return { questionId: q.id, result, state, confirmed: !!result && data.confirmedCurrent, score: result?.score ?? null, comment: result?.comment || '' };
+          return { questionId: q.id, result, criteriaCurrent: !!result && result.sourceKey === ctx.sourceKey && result.maxPoints === q.maxPoints, state, confirmed: !!result && data.confirmedCurrent, score: result?.score ?? null, comment: result?.comment || '' };
         });
         const total = batchReady && grades.length && grades.every(g => g.result) ? sum(grades.map(g => g.score)) : null;
         rows.push({ batch, copy, number: ++number, localNumber: index + 1, identity, assignedIdentity, read, identityState, grades, total, maximum, issues, warnings, complete: issues.length === 0 });
@@ -41,6 +41,7 @@
     const identities = copies && rows.length > 0 && rows.every(row => row.identity && (I.teacherDecision(row.identity) || (!duplicates.has(row.copy.id) && I.match(row.read, exam.roster || []).reason === 'exact')));
     const grading = configuration && copies && rows.length > 0 && rows.every(row => row.grades.every(grade => grade.confirmed));
     const progress = { configuration, copies, identities, grading, results: configuration && copies && identities && grading && rows.every(row => Number.isFinite(row.total)) };
+    progress.statistics = progress.results;
     return { rows, maximum, complete: rows.filter(r => r.complete).length, warnings: rows.filter(r => r.warnings.length).length, questions: exam.questions.length, progress };
   }
   function statistics(rows) {
@@ -65,6 +66,42 @@
       if (left == null || right == null) return left == null && right == null ? a.number - b.number : left == null ? 1 : -1;
       const compared = typeof left === 'number' && typeof right === 'number' ? left - right : collator.compare(left, right);
       return compared * direction || a.number - b.number;
+    });
+  }
+  function questionStatistics(exam, rows) {
+    const questions = exam.questions.map((q, index) => ({ questionId: q.id, number: index + 1, title: q.title, statement: q.statement, maxPoints: q.maxPoints, count: 0, percentage: null, criteriaCount: 0, criteria: q.criteria.map(c => ({ description: c.description, points: c.points, correct: 0, count: 0, percentage: null })) }));
+    const byId = new Map(questions.map((q, index) => [q.questionId, { summary: q, question: exam.questions[index], ratios: [] }]));
+    for (const row of rows) for (const grade of row.grades) {
+      const entry = byId.get(grade.questionId), result = grade.result;
+      if (!entry || !result || !Number.isFinite(result.score) || !Number.isFinite(result.maxPoints) || result.maxPoints <= 0 || result.score < 0 || result.score > result.maxPoints) continue;
+      entry.ratios.push(result.score / result.maxPoints);
+      // A teacher's historical total can remain valid after a rubric edit.
+      // Its numbered criteria must never be attributed to the new rubric.
+      if (!grade.criteriaCurrent) continue;
+      let detail;
+      try { detail = G.criterionResult(result.criteria, entry.question); } catch { continue; }
+      if (Math.abs(detail.score - result.score) > .000001) continue;
+      entry.summary.criteriaCount++;
+      for (const criterion of detail.criteria) {
+        const summary = entry.summary.criteria[criterion.number - 1];
+        summary.count++;
+        // A zero-point criterion has no saved correct/incorrect distinction.
+        if (summary.points > 0 && criterion.points === summary.points) summary.correct++;
+      }
+    }
+    for (const { summary, ratios } of byId.values()) {
+      summary.count = ratios.length;
+      summary.percentage = ratios.length ? sum(ratios) / ratios.length * 100 : null;
+      for (const criterion of summary.criteria) criterion.percentage = criterion.count && criterion.points > 0 ? criterion.correct / criterion.count * 100 : null;
+    }
+    return questions;
+  }
+  function sortQuestions(questions, key, direction = 1) {
+    const collator = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
+    return questions.slice().sort((a, b) => {
+      const left = a[key], right = b[key];
+      if (left == null || right == null) return left == null && right == null ? a.number - b.number : left == null ? 1 : -1;
+      return (key === 'title' ? collator.compare(left, right) : left - right) * direction || a.number - b.number;
     });
   }
   function csvCell(value) {
@@ -92,5 +129,5 @@
     return '\uFEFF' + lines.join('\r\n') + '\r\n';
   }
   const filename = title => `${title.replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 80) || 'examen'}_notes.csv`;
-  window.ResultsCore = { build, statistics, sortRows, csv, csvCell, filename };
+  window.ResultsCore = { build, statistics, sortRows, questionStatistics, sortQuestions, csv, csvCell, filename };
 })();

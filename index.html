@@ -27,6 +27,7 @@
   <script defer src="pdf-export.js"></script>
   <script defer src="copies-export.js"></script>
   <script defer src="results.js"></script>
+  <script defer src="statistics.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -40,6 +41,7 @@
       <button id="identitiesTab" class="sidebar-step" type="button" data-exam-step="identities" aria-pressed="false" disabled><span>Attribution</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
       <button id="gradingTab" class="sidebar-step" type="button" data-exam-step="grading" aria-pressed="false" disabled><span>Correction</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
       <button id="resultsTab" class="sidebar-step" type="button" data-exam-step="results" aria-pressed="false" disabled><span>Résultats</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
+      <button id="statisticsTab" class="sidebar-step" type="button" data-exam-step="statistics" aria-pressed="false" disabled><span>Statistiques</span><span class="step-check" aria-hidden="true" hidden>✓</span></button>
     </nav>
     <div class="sidebar-footer"><button id="settingsButton" class="sidebar-step" type="button" disabled>Réglages GPT</button></div>
   </aside>
@@ -87,6 +89,7 @@
         <section id="identitiesView" hidden aria-label="Attribution des étudiants"></section>
         <section id="gradingView" hidden aria-label="Correction par question"></section>
         <section id="resultsView" hidden aria-label="Résultats et exports"></section>
+        <section id="statisticsView" hidden aria-label="Statistiques par question"></section>
       </section>
     </div>
   </main>

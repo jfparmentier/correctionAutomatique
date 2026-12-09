@@ -176,6 +176,14 @@ Le tableau affiche le total juste après le nom de l’étudiant, avant les ques
 
 Les statistiques au-dessus du tableau portent sur les notes totales disponibles dans la sélection, sur toutes les pages. Les notes absentes sont exclues ; un zéro reste une note. L’écart-type est celui de l’ensemble des notes (division par leur nombre). Les filtres du tableau ne limitent pas les exports.
 
+## Statistiques par question
+
+La dernière phase **Statistiques**, après **Résultats**, affiche toutes les questions avec leur titre, les points du barème et leur score moyen en pourcentage, arrondi à l’unité et accompagné d’une barre horizontale. Cliquer sur l’en-tête **Question** ou **Score moyen** trie le tableau par ordre croissant ; un second clic inverse le tri. Les questions sans note restent à la fin du tri par score.
+
+Les calculs portent sur toutes les copies de tous les lots, indépendamment des filtres des résultats, de l’attribution des identités et de la pagination. Pour chaque question, le score moyen est la moyenne des rapports note / points possibles des corrections actuellement retenues. Les décisions manuelles sont prioritaires, puis les corrections GPT actuelles, validées ou non. Les réponses sans correction actuelle sont exclues et les zéros sont inclus. Sans note, le pourcentage reste indisponible. Les effectifs ne sont pas affichés sous les pourcentages.
+
+Cliquer sur une ligne de question, ou activer son bouton au clavier, affiche l’énoncé puis les critères avec leurs points et la proportion de copies où chacun a reçu tous ses points, arrondie au pourcent. Ce taux est calculé sur les corrections dont le détail correspond au barème actuel. Les notes manuelles historiques sans détail, avec des points partiels ou liées à un ancien barème restent incluses dans le score moyen, avec leurs points possibles d’origine, mais sont exclues des taux par critère. Cette exclusion est indiquée dans le détail. Un critère à zéro point ne permet pas de distinguer une validation d’un refus dans les données enregistrées : son taux est donc indisponible. Aucun appel réseau n’est effectué.
+
 ## Export PDF annoté
 
 Dans **Résultats et exports**, la section **Exportation** propose deux formats indépendants des filtres du tableau. **Exporter les copies annotées (1 seul PDF)** réunit tous les lots dans un seul fichier, dans l’ordre de leur importation, en conservant l’ordre des pages de chaque PDF source.
@@ -237,6 +245,7 @@ Tests navigateur dans Chrome, en ouverture directe `file://`, avec des profils t
 - correction manuelle par cases à cocher, justification préremplie avec la réponse attendue et modifiable, total calculé et ancienne notation conservée comme résultat à revoir ;
 - erreurs de notation, interruption/reprise et conservation des notes dans les sauvegardes ;
 - résultats et CSV sur 28 copies et deux lots : totaux, notes manuelles, notes périmées, accents et commentaires multilignes ;
+- statistiques par question et critère sur tous les lots, pourcentages entiers sans effectifs, énoncé dans le détail, tri des titres et pourcentages, détail au clic et au clavier, mise à jour après correction et restauration de la phase ;
 - restauration JSON avec CSV identique, vérification des PDF enregistrés, détection d’un PDF altéré et protection avant fermeture en cas d’écriture échouée.
 - export PDF de tous les lots, annotations associées aux bonnes pages, conservation des originaux et des pages ignorées, cas de notes manuelles ou périmées, barèmes longs, rotations et annulation.
 - export ZIP depuis le bouton, un PDF par copie, ordre des pages du découpage, tableau Excel avec les cinq colonnes attendues, correspondance exacte des fichiers, homonymes, emails absents et annulation.
@@ -264,6 +273,7 @@ node tests/grading-rerun.cjs
 node tests/results.cjs
 node tests/results-statistics.cjs
 node tests/results-sorting.cjs
+node tests/question-statistics.cjs
 node tests/pdf-export.cjs
 node tests/alignment.cjs
 # Si Playwright n'est pas installé dans ce dossier :
@@ -287,8 +297,9 @@ identities.js              Reconnaissance locale et attribution manuelle
 grading-core.js            Contexte, suivi des notes et validation des scores
 grading-api.js             Correction GPT du seul extrait et contexte de question
 grading.js                 Correction par question et révision des notes
-results-core.js            Totaux, complétude et sérialisation CSV locale
+results-core.js            Totaux, statistiques, complétude et CSV local
 results.js                 Tableau des résultats, filtres et exports
+statistics.js              Statistiques par question et critères déroulants
 pdf-export.js              PDF originaux avec colonne de notes et barèmes locale
 copies-export.js           Archive ZIP des PDF individuels et Liste_envoi.xlsx
 config.local.js            Configuration locale personnelle (clé, modèle, raisonnement)

@@ -50,6 +50,7 @@
     identity: (batchId, copyId) => { void showResultTarget('identities', batchId, copyId); },
     question: (id, batchId, copyId) => { void showResultTarget('grading', batchId, copyId, id); }
   });
+  const statistics = new StatisticsWorkspace({ store });
 
   const freshExam = title => ({ version: 2, id: uid(), title, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), template: null, nameRegion: null, questions: [], roster: [], page: 1, fit: true, zoom: 1 });
   const freshQuestion = index => ({ id: uid(), title: `Question ${index}`, region: null, statement: '', expectedAnswer: '', maxPoints: 1, criteria: [{ id: uid(), description: '', points: 1 }] });
@@ -113,6 +114,7 @@
     identities.externalBusy = locked || generating || batchBusy || gradingBusy; identities.sync();
     grading.externalBusy = locked || generating || batchBusy || identityBusy; grading.sync();
     results.externalBusy = disabled; results.sync();
+    statistics.externalBusy = disabled; statistics.sync();
     for (const element of document.querySelectorAll('.exam-card button,.zone-item,#questionForm input,#questionForm textarea,#questionForm button')) element.disabled = disabled;
     for (const id of ['addQuestion', 'zoomIn', 'zoomOut', 'fitPage']) $(id).disabled = disabled || !hasDocument;
     $('previousPage').disabled = disabled || !hasDocument || current.page <= 1;
@@ -335,7 +337,7 @@
     if (locked || generating || batchBusy || identityBusy || gradingBusy) return;
     locked = true; sync();
     try {
-      await batches.close(); await identities.close(); await grading.close(); results.close(); await flush();
+      await batches.close(); await identities.close(); await grading.close(); results.close(); statistics.close(); await flush();
       const candidate = exams.find(exam => exam.id === id); if (!candidate) return;
       const data = await store.getDocument(id);
       if (candidate.template && !data) throw new Error('La feuille réponse enregistrée est introuvable. Restaurez une sauvegarde de cet examen.');
@@ -350,7 +352,7 @@
       $('emptyDocument').hidden = !!pdf; $('paper').hidden = !pdf;
       if (prepared) applyRendered(prepared.rendered);
       paperSize(); renderStats(); renderConfiguration(); scheduleProgress();
-      await applyTab(['copies', 'identities', 'grading', 'results'].includes(current.activeTab) ? current.activeTab : 'configuration');
+      await applyTab(['copies', 'identities', 'grading', 'results', 'statistics'].includes(current.activeTab) ? current.activeTab : 'configuration');
       if (store.persistent) saveStatus('Examen chargé'); else memoryStatus();
       await store.setSetting('activeExamId', id); notice();
     } catch (error) { notice(error.message, true); }
@@ -358,7 +360,7 @@
   }
   async function showLibrary() {
     if (locked || generating || batchBusy || identityBusy || gradingBusy) return;
-    locked = true; sync(); await batches.close(); await identities.close(); await grading.close(); results.close(); await flush();
+    locked = true; sync(); await batches.close(); await identities.close(); await grading.close(); results.close(); statistics.close(); await flush();
     current = null; documentData = null; selection = null; clearTimeout(progressTimer); progressVersion++; stepProgress = {}; progressExamId = null;
     if (pdf) void pdf.destroy(); pdf = null;
     $('editorView').hidden = true; delete $('editorView').dataset.examId; $('libraryView').hidden = false;
@@ -728,9 +730,10 @@
     if (tab !== 'identities') await identities.close();
     if (tab !== 'grading') await grading.close();
     if (tab !== 'results') results.close();
-    $('configurationContent').hidden = tab !== 'configuration'; $('batchesView').hidden = tab !== 'copies'; $('identitiesView').hidden = tab !== 'identities'; $('gradingView').hidden = tab !== 'grading'; $('resultsView').hidden = tab !== 'results';
+    if (tab !== 'statistics') statistics.close();
+    $('configurationContent').hidden = tab !== 'configuration'; $('batchesView').hidden = tab !== 'copies'; $('identitiesView').hidden = tab !== 'identities'; $('gradingView').hidden = tab !== 'grading'; $('resultsView').hidden = tab !== 'results'; $('statisticsView').hidden = tab !== 'statistics';
     current.activeTab = tab; renderNavigation();
-    if (tab === 'copies') await batches.show(current); else if (tab === 'identities') await identities.show(current); else if (tab === 'grading') await grading.show(current); else if (tab === 'results') await results.show(current); else paperSize();
+    if (tab === 'copies') await batches.show(current); else if (tab === 'identities') await identities.show(current); else if (tab === 'grading') await grading.show(current); else if (tab === 'results') await results.show(current); else if (tab === 'statistics') await statistics.show(current); else paperSize();
   }
   async function showIdentityCopy(batchId, copyId, page, zoneId = 'name') {
     if (locked || generating || batchBusy || identityBusy || gradingBusy || !current) return;
