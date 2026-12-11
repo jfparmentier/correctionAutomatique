@@ -6,5 +6,6 @@ window.COPIES_CONFIG = {
   models: { analysis: 'gpt-5.4' },
   gradingReasoningEffort: 'low',
   gradingConcurrency: 5,
-  timeoutMs: 120000
+  timeoutMs: 120000,
+  confusionSynthesisTimeoutMs: 300000
 };

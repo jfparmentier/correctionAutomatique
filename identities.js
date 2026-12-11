@@ -9,7 +9,7 @@
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
     const path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', type === 'edit' ? 'm16 3 5 5-12 12-6 1 1-6L16 3Zm-2 2 5 5M4 15l5 5' : 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z');
+    path.setAttribute('d', type === 'edit' ? 'm16 3 5 5-12 12-6 1 1-6L16 3Zm-2 2 5 5M4 15l5 5' : 'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5');
     svg.append(path); return svg;
   };
   const now = () => new Date().toISOString();
@@ -33,6 +33,7 @@
         <p id="identityScope" class="field-help"></p><div id="identityRows" class="identity-rows"></div>
         <div class="identity-pagination attribution-pagination"><button id="identityPrevious" class="button secondary" type="button">Précédentes</button><span id="identityPage"></span><button id="identityNext" class="button secondary" type="button">Suivantes</button><button id="validateIdentities" class="button primary" type="button" title="Valider toutes les attributions de la sélection, y compris les pages précédentes" hidden>Valider</button></div><p id="identityValidationStatus" class="field-help" role="status" hidden></p>
         <input id="rosterInput" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" hidden>
+        <dialog id="identityImageDialog" class="crop-image-dialog" aria-labelledby="identityImageTitle"><div class="crop-image-heading"><h2 id="identityImageTitle">Zone Prénom Nom</h2><div class="batch-import-actions"><button id="identityImageMinus" class="button secondary" type="button" aria-label="Dézoomer vers la page entière">−</button><button id="identityImagePlus" class="button secondary" type="button" aria-label="Agrandir l’extrait">+</button><button id="closeIdentityImage" class="button primary" type="button">Fermer</button></div></div><div id="identityImageViewport" class="crop-expanded"><img id="identityExpandedImage" alt="Zone Prénom Nom agrandie"></div></dialog>
         <dialog id="rosterDialog"><form id="rosterForm"><p class="eyebrow">LISTE LOCALE</p><h2>Vérifier les colonnes du CSV</h2><p id="rosterFilename" class="field-help"></p><label class="identity-checkbox"><input id="rosterHeader" type="checkbox"> La première ligne contient les en-têtes</label><label class="field-label" for="rosterOrder">Ordre des colonnes</label><select id="rosterOrder" class="full-input"><option value="first">Prénom, Nom</option><option value="last">Nom, Prénom</option></select><div id="rosterPreview" class="roster-preview"></div><p id="rosterError" class="field-help" role="alert"></p><div class="dialog-actions"><button id="cancelRoster" class="button secondary" type="button">Annuler</button><button id="saveRoster" class="button primary" type="submit">Utiliser cette liste</button></div></form></dialog>`;
       this.observer = new IntersectionObserver(entries => { for (const entry of entries) if (entry.isIntersecting) { this.observer.unobserve(entry.target); void this.loadRow(entry.target); } }, { rootMargin: '300px' });
       this.bind();
@@ -74,7 +75,7 @@
       this.pdfs.clear(); this.images.clear(); this.exam = null; this.list = []; this.items = []; this.filtered = [];
       this.matches = new WeakMap(); this.saveError = false;
       this.validationNotice = ''; this.validationRetry = [];
-      this.editing = null; $('identityRows').replaceChildren(); $('rosterDialog').close();
+      this.editing = null; $('identityRows').replaceChildren(); $('rosterDialog').close(); $('identityImageDialog').close(); this.clearExpandedImage();
     }
     refresh() {
       if (!this.exam) return;
@@ -123,6 +124,8 @@
     sync() {
       const busy = this.busy || this.externalBusy;
       for (const n of document.querySelectorAll('#identitiesView button,#identitiesView input,#identitiesView select')) n.disabled = busy;
+      $('identityImageMinus').disabled = busy || !this.expandedPage || this.imageZoom <= this.minimumImageZoom;
+      $('identityImagePlus').disabled = busy || !this.expandedPage || this.imageZoom >= 3;
       $('cancelIdentities').hidden = !this.reading; $('cancelIdentities').disabled = !this.reading || this.stopRequested;
       $('removeRoster').hidden = !this.exam?.roster?.length;
       if ($('rosterDialog').open) $('saveRoster').disabled = busy || !this.csvPeople;
@@ -153,7 +156,7 @@
         if (!item) continue;
         for (const button of row.querySelectorAll('[data-identity-action]')) {
           const action = button.dataset.identityAction;
-          button.disabled = busy || (action !== 'view' && (!item.ready || !!item.ctx.error || row.dataset.loaded !== 'true'));
+          button.disabled = busy || row.dataset.loaded !== 'true' || (action === 'edit' && (!item.ready || !!item.ctx.error));
         }
         for (const control of row.querySelectorAll('.identity-name-input,.identity-roster-results button')) control.disabled = busy || !item.ready || !!item.ctx.error || row.dataset.loaded !== 'true';
       }
@@ -166,19 +169,19 @@
       if (!pageItems.length) $('identityRows').append(el('div', 'identity-empty', this.list.length ? 'Aucune copie ne correspond à ces filtres.' : 'Importez puis validez un lot dans l’onglet Copies pour commencer.'));
       const labels = { exact: 'Correspondance exacte', review: 'À vérifier', missing: 'Identité à indiquer', validated: 'Validée' };
       for (const item of pageItems) {
-        const { copy, batch, ctx, proposal } = item, row = el('article', 'identity-row'); row.dataset.copyId = copy.id;
+        const { copy, ctx, proposal } = item, row = el('article', 'identity-row'); row.dataset.copyId = copy.id;
         const crop = el('div', 'identity-crop'), image = el('img'); image.alt = `Zone Prénom Nom · copie ${item.number}`;
         crop.append(image, el('p', 'field-help crop-loading', ctx.error || 'Chargement de l’extrait…'));
         const content = el('div', 'identity-content'), heading = el('div', 'identity-name-line'), name = el('div', 'identity-name-slot');
         if (item.category !== 'missing') name.append(el('h3', 'identity-name', this.itemName(item)));
         heading.append(name);
-        const edit = el('button', 'identity-edit'), view = el('button', 'identity-view');
-        edit.type = view.type = 'button'; edit.dataset.identityAction = 'edit'; view.dataset.identityAction = 'view';
-        edit.append(icon('edit'), el('span', '', 'Modifier')); view.append(icon('view'));
-        view.setAttribute('aria-label', 'Voir la copie'); view.title = 'Voir la copie';
-        edit.addEventListener('click', () => this.edit(item, row)); view.addEventListener('click', () => this.hooks.openCopy(batch.id, copy.id));
+        const edit = el('button', 'identity-edit'), imageButton = el('button', 'identity-image');
+        edit.type = imageButton.type = 'button'; edit.dataset.identityAction = 'edit'; imageButton.dataset.identityAction = 'image';
+        edit.append(icon('edit'), el('span', '', 'Modifier')); imageButton.append(icon('image'));
+        imageButton.setAttribute('aria-label', 'Agrandir la zone Prénom Nom'); imageButton.title = 'Agrandir la zone Prénom Nom';
+        edit.addEventListener('click', () => this.edit(item, row)); imageButton.addEventListener('click', () => { void this.enlarge(item); });
         if (item.category !== 'missing') heading.append(edit);
-        heading.append(view); content.append(heading);
+        heading.append(imageButton); content.append(heading);
         if (labels[item.category]) content.append(el('span', `identity-badge ${item.category}`, labels[item.category]));
         let help = ctx.error || (!item.ready ? 'Vérifiez le découpage et les zones, puis validez ce lot dans Copies.' : item.stale ? 'Les pages, la zone ou la liste ont changé. Vérifiez cet extrait puis modifiez l’attribution.' : item.error || (['manual', 'exact', 'validated'].includes(item.category) ? '' : proposal.reason === 'unreadable' ? 'Lecture incertaine : vérifiez l’extrait et choisissez ou saisissez un nom.' : proposal.reason === 'ambiguous' ? 'Correspondance ambiguë. Choisissez un étudiant ou modifiez le nom.' : proposal.reason === 'unlisted' ? 'Aucun étudiant suffisamment proche dans la liste.' : proposal.reason === 'approximate' ? 'Correspondance approchée, calculée localement.' : proposal.reason === 'without-list' ? 'Aucune liste locale : vérifiez le nom sur l’extrait.' : item.state === 'unread' ? 'Identité non lue.' : ''));
         if (help) content.append(el('p', 'field-help', help));
@@ -197,14 +200,7 @@
       const task = this.cropQueue.catch(() => {}).then(async () => {
         if (generation !== this.generation) throw new Error('Affichage fermé.');
         if (this.images.has(key)) return this.images.get(key);
-        let pdf = this.pdfs.get(item.batch.id);
-        if (!pdf) {
-          const source = await this.hooks.store.getBatchDocument(item.batch.id);
-          if (!source) throw new Error('PDF du lot introuvable. Restaurez une sauvegarde.');
-          pdf = await BatchPDF.open(source); this.pdfs.set(item.batch.id, pdf);
-          if (this.pdfs.size > 2) { const first = this.pdfs.keys().next().value; await this.pdfs.get(first).destroy(); this.pdfs.delete(first); }
-        }
-        const page = await BatchPDF.renderPage(pdf, item.ctx.sourcePage, item.ctx.adjustment);
+        const page = await this.renderImagePage(item);
         const canvas = BatchPDF.cropCanvas(page, item.ctx.region);
         if (!canvas) throw new Error('Extrait hors de la page. Ajustez la zone dans Copies.');
         const image = canvas.toDataURL('image/png'); this.images.set(key, image);
@@ -212,6 +208,63 @@
         return image;
       });
       this.cropQueue = task.then(() => {}, () => {}); return task;
+    }
+    async renderImagePage(item) {
+      if (item.ctx.error) throw new Error(item.ctx.error);
+      let pdf = this.pdfs.get(item.batch.id);
+      if (!pdf) {
+        const source = await this.hooks.store.getBatchDocument(item.batch.id);
+        if (!source) throw new Error('PDF du lot introuvable. Restaurez une sauvegarde.');
+        pdf = await BatchPDF.open(source); this.pdfs.set(item.batch.id, pdf);
+        if (this.pdfs.size > 2) { const first = this.pdfs.keys().next().value; await this.pdfs.get(first).destroy(); this.pdfs.delete(first); }
+      }
+      return BatchPDF.renderPage(pdf, item.ctx.sourcePage, item.ctx.adjustment);
+    }
+    async enlarge(item) {
+      if (this.busy || this.externalBusy) return;
+      this.setBusy(true); const generation = this.generation;
+      try {
+        const task = this.cropQueue.catch(() => {}).then(async () => {
+          if (generation !== this.generation) throw new Error('Affichage fermé.');
+          return this.renderImagePage(item);
+        });
+        this.cropQueue = task.then(() => {}, () => {});
+        const page = await task;
+        if (generation !== this.generation) return;
+        this.expandedPage = page; this.expandedRegion = { ...item.ctx.region };
+        const crop = BatchPDF.cropCanvas(page, this.expandedRegion);
+        if (!crop) throw new Error('Extrait hors de la page. Ajustez la zone dans Copies.');
+        this.expandedCropSource = crop.toDataURL('image/png');
+        this.imageZoom = 1; this.minimumImageZoom = Math.min(this.expandedRegion.w, this.expandedRegion.h);
+        $('identityImageTitle').textContent = `Zone Prénom Nom · copie ${item.number}`;
+        this.renderExpandedImage(); await $('identityExpandedImage').decode();
+        if (generation !== this.generation) return;
+        $('identityImageDialog').showModal(); this.sizeExpandedImage();
+      } catch (error) { this.clearExpandedImage(); this.message(error.message, true); }
+      finally { this.setBusy(false); }
+    }
+    renderExpandedImage() {
+      if (!this.expandedPage) return;
+      const image = $('identityExpandedImage'), r = this.expandedRegion;
+      if (this.imageZoom >= 1) image.src = this.expandedCropSource;
+      else {
+        const w = Math.min(1, r.w / this.imageZoom), h = Math.min(1, r.h / this.imageZoom);
+        const region = { x: Math.max(0, Math.min(1 - w, r.x + r.w / 2 - w / 2)), y: Math.max(0, Math.min(1 - h, r.y + r.h / 2 - h / 2)), w, h };
+        image.src = BatchPDF.cropCanvas(this.expandedPage, region).toDataURL('image/png');
+      }
+      image.style.width = `${Math.max(1, this.imageZoom) * 100}%`;
+      image.style.maxHeight = this.imageZoom > 1 ? 'none' : 'calc(var(--crop-image-height, 70vh) - 2px)';
+      $('identityImageViewport').scrollTo(0, 0); this.sync();
+    }
+    sizeExpandedImage() {
+      const dialog = $('identityImageDialog'); if (!dialog.open) return;
+      const style = getComputedStyle(dialog), heading = dialog.querySelector('.crop-image-heading');
+      const available = innerHeight - 34 - heading.offsetHeight - 15 - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      dialog.style.setProperty('--crop-image-height', `${Math.max(80, Math.min(innerHeight * .7, available))}px`);
+    }
+    clearExpandedImage() {
+      this.expandedPage = null; this.expandedRegion = null; this.expandedCropSource = null;
+      $('identityExpandedImage').removeAttribute('src');
     }
     async loadRow(row) {
       const item = this.items.find(i => i.copy.id === row.dataset.copyId);
@@ -416,6 +469,13 @@
       } else if (!matches.length) results.append(el('p', 'field-help', 'Saisissez un prénom et un nom.'));
     }
     bind() {
+      $('closeIdentityImage').addEventListener('click', () => $('identityImageDialog').close());
+      $('identityImageDialog').addEventListener('close', () => this.clearExpandedImage());
+      window.addEventListener('resize', () => this.sizeExpandedImage());
+      for (const [id, factor] of [['identityImageMinus', 1 / 1.25], ['identityImagePlus', 1.25]]) $(id).addEventListener('click', () => {
+        if (!this.expandedPage) return;
+        this.imageZoom = Math.min(3, Math.max(this.minimumImageZoom, this.imageZoom * factor)); this.renderExpandedImage();
+      });
       $('readIdentities').addEventListener('click', () => { void this.read(this.filtered.filter(i => this.needsRead(i))); });
       $('rereadIdentities').addEventListener('click', () => { void this.read(this.filtered.filter(i => this.canRead(i))); });
       $('reviewIdentityBatch').addEventListener('click', () => {

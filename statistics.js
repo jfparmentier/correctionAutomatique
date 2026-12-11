@@ -15,6 +15,7 @@
   window.StatisticsWorkspace = class {
     constructor(hooks) {
       this.hooks = hooks; this.questions = []; this.expanded = new Set(); this.sortKey = null; this.sortDirection = 1; this.externalBusy = false;
+      this.reports = new ConfusionReports(hooks);
       $('statisticsView').innerHTML = `
         <div class="batch-heading"><div><h2>Statistiques</h2><p id="statisticsSummary" class="intro"></p></div></div>
         <div id="statisticsTable" class="results-table-wrap" tabindex="0" role="region" aria-label="Statistiques par question, défilement horizontal possible"><table class="results-table statistics-table"><thead><tr>
@@ -30,12 +31,16 @@
     }
     async show(exam) {
       const report = await ResultsCore.build(exam, this.hooks.store.listBatches(exam.id));
+      this.reports.close(); this.reports.show(exam, report.rows);
       this.questions = ResultsCore.questionStatistics(exam, report.rows); this.sortKey = null; this.sortDirection = 1; this.expanded.clear();
       $('statisticsSummary').textContent = `${this.questions.length} question(s) · ${report.rows.length} copie(s) · tous les lots`;
       this.render();
     }
-    close() { this.questions = []; this.expanded.clear(); $('statisticsRows').replaceChildren(); }
-    sync() { for (const button of $('statisticsView').querySelectorAll('button')) button.disabled = this.externalBusy; }
+    close() { this.reports.close(); this.questions = []; this.expanded.clear(); $('statisticsRows').replaceChildren(); }
+    sync() {
+      for (const button of $('statisticsView').querySelectorAll('button')) button.disabled = this.externalBusy || this.reports.busy;
+      this.reports.externalBusy = this.externalBusy; this.reports.sync();
+    }
     render() {
       for (const th of $('statisticsView').querySelectorAll('[data-sort-key]')) {
         const active = th.dataset.sortKey === this.sortKey;
@@ -57,7 +62,7 @@
         const detail = el('tr', 'statistics-detail'); detail.id = detailId; detail.hidden = !open;
         const cell = el('td'); cell.colSpan = 3; if (open) cell.append(this.criteria(q)); detail.append(cell);
         const toggle = () => {
-          if (this.externalBusy) return;
+          if (this.externalBusy || this.reports.busy) return;
           if (this.expanded.has(q.questionId)) this.expanded.delete(q.questionId); else this.expanded.add(q.questionId);
           const expanded = this.expanded.has(q.questionId); button.setAttribute('aria-expanded', String(expanded)); arrow.textContent = expanded ? '▾' : '▸'; detail.hidden = !expanded;
           if (expanded && !cell.firstChild) cell.append(this.criteria(q));
@@ -69,7 +74,7 @@
     }
     criteria(q) {
       const wrap = el('div', 'statistics-criteria');
-      if (!q.criteria.length) { wrap.append(el('p', 'grading-meta', 'Aucun critère défini pour cette question.')); return wrap; }
+      if (!q.criteria.length) { wrap.append(el('p', 'grading-meta', 'Aucun critère défini pour cette question.'), this.reports.mount(q.questionId)); return wrap; }
       const table = el('table', 'results-table statistics-criteria-table'), caption = el('caption', '', q.statement || 'Énoncé non renseigné.');
       const head = el('thead'), header = el('tr');
       for (const label of ['Critère', 'Points', 'Étudiants ayant validé le critère']) { const th = el('th', '', label); th.scope = 'col'; header.append(th); }
@@ -82,6 +87,7 @@
       }
       table.append(caption, head, body); wrap.append(table);
       if (q.criteriaCount < q.count) wrap.append(el('p', 'grading-meta statistics-detail-note', `${q.count - q.criteriaCount} note(s) sans détail compatible avec le barème actuel, exclue(s) des pourcentages par critère. Les notes manuelles conservées utilisent leur barème d’origine pour le score moyen.`));
+      wrap.append(this.reports.mount(q.questionId));
       return wrap;
     }
   };

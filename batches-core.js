@@ -15,7 +15,9 @@
     return a.manual === true;
   }
   const transformRegion = (r, a) => ({ x: .5 + (r.x - .5) * a.scale + a.dx, y: .5 + (r.y - .5) * a.scale + a.dy, w: r.w * a.scale, h: r.h * a.scale });
-  const layoutKey = exam => JSON.stringify([exam.template?.pageCount, exam.nameRegion, exam.questions.map(q => [q.id, q.region])]);
+  // Keep the first zone's historical key so existing scans and grades remain valid.
+  const questionRegions = q => [ ...(q?.region ? [{ id: q.id, region: q.region }] : []), ...(q?.additionalRegions || []).map(r => ({ id: r.id, region: r })) ];
+  const layoutKey = exam => JSON.stringify([exam.template?.pageCount, exam.nameRegion, exam.questions.map(q => q.additionalRegions?.length ? [q.id, q.region, q.additionalRegions] : [q.id, q.region])]);
   function parsePages(value, count) {
     if (!value.trim()) return [];
     const result = [];
@@ -45,7 +47,10 @@
     return { duplicate: [...duplicate], invalid, unassigned, incomplete, valid: !duplicate.size && !invalid.length && !unassigned.length && !incomplete && batch.copies.length > 0 };
   }
   function effectiveRegions(exam, page, adjustment = defaultAdjustment()) {
-    const base = [{ id: 'name', title: 'Prénom Nom', region: exam.nameRegion }, ...exam.questions.map((q, i) => ({ id: q.id, title: `Q${i + 1} · ${q.title}`, region: q.region }))];
+    const base = [{ id: 'name', title: 'Prénom Nom', region: exam.nameRegion }, ...exam.questions.flatMap((q, i) => {
+      const regions = questionRegions(q);
+      return regions.map((r, j) => ({ ...r, title: `Q${i + 1} · ${q.title}${regions.length > 1 ? ` · zone ${j + 1}` : ''}` }));
+    })];
     return base.filter(item => item.region?.page === page).map(item => {
       const region = adjustment.overrides?.[item.id] || item.region;
       return { ...item, region: transformRegion(region, adjustment) };
@@ -102,7 +107,7 @@
     }
     const status = grouping(batch);
     if (status.duplicate.length || status.invalid.length) throw new Error('Une page du lot est invalide ou utilisée plusieurs fois.');
-    const validKeys = new Set(['name', ...exam.questions.map(q => q.id)]);
+    const validKeys = new Set(['name', ...exam.questions.flatMap(q => questionRegions(q).map(r => r.id))]);
     for (const [page, a] of Object.entries(raw.adjustments || {})) {
       if (!/^[1-9]\d*$/.test(page) || Number(page) > pageCount || !a || ![0, 90, 180, 270].includes(a.rotation) || !Number.isFinite(a.angle) || Math.abs(a.angle) > 10 || !Number.isFinite(a.dx) || Math.abs(a.dx) > .25 || !Number.isFinite(a.dy) || Math.abs(a.dy) > .25 || !Number.isFinite(a.scale) || a.scale < .5 || a.scale > 1.5) throw new Error('Ajustement de page invalide.');
       const result = { rotation: a.rotation, angle: a.angle, dx: a.dx, dy: a.dy, scale: a.scale, overrides: {} };
@@ -124,5 +129,5 @@
     }
     return batch;
   }
-  window.BatchCore = { defaultAdjustment, isManualAdjustment, isManualPageAdjustment, rebaseZoneOverrides, layoutKey, parsePages, split, grouping, effectiveRegions, inverseRegion, outside, reviewIssues, validateBatch };
+  window.BatchCore = { questionRegions, defaultAdjustment, isManualAdjustment, isManualPageAdjustment, rebaseZoneOverrides, layoutKey, parsePages, split, grouping, effectiveRegions, inverseRegion, outside, reviewIssues, validateBatch };
 })();

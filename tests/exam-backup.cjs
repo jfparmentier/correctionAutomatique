@@ -12,7 +12,7 @@ async function downloadExamBackup(page) {
       copy: visible(document.getElementById('copySelect')) ? document.getElementById('copySelect').value : null,
       copyPage: Number(document.getElementById('copyPageLabel').textContent.match(/Page (\d+)/)?.[1]) || 1,
       groupingOpen: document.getElementById('batchGrouping').open,
-      controls: [...document.querySelectorAll('#editorView select,#editorView input[type="search"]')].filter(visible).map(element => ({ id: element.id, value: element.value, select: element.tagName === 'SELECT' })),
+      controls: [...document.querySelectorAll('#editorView select,#editorView input[type="search"]')].filter(element => element.id && visible(element)).map(element => ({ id: element.id, value: element.value, select: element.tagName === 'SELECT' })),
       page: start ? Math.floor((start - 1) / pagination[1]) : 0
     };
   });

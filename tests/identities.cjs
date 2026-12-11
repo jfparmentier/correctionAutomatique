@@ -23,6 +23,53 @@ async function readCopy(n) {
   await page.locator('#identitySearch').fill('');
 }
 async function identities() { await page.locator('#identitiesTab').click(); await idle(); }
+async function openCopy(n) {
+  await page.locator('#batchesTab').click(); await idle();
+  await page.locator('#copyCards .copy-card').nth(n - 1).click(); await idle();
+  await page.locator('#copyZoneSelect').selectOption('name');
+}
+async function checkImageZoom(n, screenshot) {
+  await readyRow(n);
+  const before = await state(), calls = requests.length, network = networkRequests.length;
+  const crop = await row(n).locator('img').getAttribute('src');
+  await row(n).locator('[data-identity-action="image"]').click();
+  await page.locator('#identityImageDialog').waitFor({ state: 'visible' });
+  const image = page.locator('#identityExpandedImage'); await image.evaluate(n => n.decode());
+  assert.equal(await image.getAttribute('src'), crop, 'Ouverture sur le recadrage exact du nom/prénom');
+  const dimensions = await image.evaluate(n => [n.naturalWidth, n.naturalHeight]);
+  await page.screenshot({ path: path.join(output, `${screenshot}-name.png`) });
+  await page.locator('#identityImagePlus').click(); assert.equal(await image.evaluate(n => n.style.width), '125%');
+  await page.locator('#identityImageMinus').click(); await page.locator('#identityImageMinus').click(); await image.evaluate(n => n.decode());
+  const wider = await image.evaluate(n => [n.naturalWidth, n.naturalHeight]);
+  assert.ok(wider[0] > dimensions[0] || wider[1] > dimensions[1], 'Le dézoom révèle les alentours du nom/prénom');
+  let steps = 0;
+  while (!await page.locator('#identityImageMinus').isDisabled()) {
+    assert.ok(++steps < 50, 'La page entière doit être atteignable');
+    await page.locator('#identityImageMinus').click(); await image.evaluate(n => n.decode());
+  }
+  const expected = await page.evaluate(async n => {
+    const examId = document.getElementById('editorView').dataset.examId;
+    const { exam } = await ExamStore.readSavedMetadata(examId), batch = ExamStore.listBatches(examId)[0];
+    const ctx = IdentityCore.context(exam, batch, batch.copies[n - 1]);
+    const pdf = await BatchPDF.open(await ExamStore.getBatchDocument(batch.id));
+    try { const page = await BatchPDF.renderPage(pdf, ctx.sourcePage, ctx.adjustment); return { source: page.toDataURL('image/png'), page: ctx.sourcePage }; }
+    finally { await pdf.destroy(); }
+  }, n);
+  assert.equal(await image.getAttribute('src'), expected.source, 'Le dézoom maximal montre la bonne page avec ses ajustements');
+  assert.equal(await page.locator('#identityImageViewport').evaluate(n => n.scrollWidth <= n.clientWidth + 1 && n.scrollHeight <= n.clientHeight + 1), true);
+  assert.equal(await page.locator('#identityImageDialog').evaluate(n => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; }), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.screenshot({ path: path.join(output, `${screenshot}-full-page.png`) });
+  await page.locator('#identityImagePlus').click(); await image.evaluate(n => n.decode());
+  assert.notEqual(await image.getAttribute('src'), expected.source, 'Le bouton plus rapproche de nouveau le nom/prénom');
+  await page.locator('#closeIdentityImage').click();
+  await row(n).locator('[data-identity-action="image"]').click();
+  await page.locator('#identityImageDialog').waitFor({ state: 'visible' }); await image.evaluate(n => n.decode());
+  assert.equal(await image.getAttribute('src'), crop, 'La réouverture revient à la zone nom/prénom');
+  await page.keyboard.press('Escape'); await page.locator('#identityImageDialog').waitFor({ state: 'hidden' });
+  assert.deepEqual(await state(), before); assert.equal(requests.length, calls); assert.equal(networkRequests.length, network);
+  return expected.page;
+}
 async function backup(name) { const download = await downloadExamBackup(page); const file = path.join(temporary, name); await download.saveAs(file); await idle(); return { file, data: JSON.parse(await fs.readFile(file, 'utf8')) }; }
 async function importFile(file) { await page.locator('#backupInput').setInputFiles(file); await page.waitForFunction(() => !document.getElementById('editorView').hidden && !document.getElementById('identitiesTab').disabled); }
 async function state() { return page.evaluate(async () => { const exams = await ExamStore.init(); const exam = exams.find(e => e.id === document.getElementById('editorView').dataset.examId); return { exam, batches: ExamStore.listBatches(exam.id) }; }); }
@@ -74,7 +121,16 @@ async function main() {
   assert.deepEqual(core.csv, { header: true, order: 'last', names: [['Élodie', 'D’André'], ['Jean', 'Le, Roux']] });
   assert.equal(core.bare, 2); assert.equal(core.invalid, 3); assert.ok(core.accent && core.swapped && core.homonym && !core.illegible);
   checked('CSV avec accents, BOM, guillemets, en-têtes facultatifs et ordre des colonnes ; rapprochement local et homonymes');
-  const template = await fs.readFile(path.join(root, 'exemple', 'exemple_feuille_reponse.pdf')), scans = await fs.readFile(path.join(root, 'exemple', 'exemple_copies.pdf'));
+  const syntheticPDF = async count => Buffer.from(await page.evaluate(async count => {
+    const pdf = await PDFLib.PDFDocument.create();
+    for (let i = 0; i < count; i++) {
+      const p = pdf.addPage([595, 842]);
+      p.drawText(`PAGE ${i + 1}`, { x: 50, y: 790, size: 20 });
+      p.drawText(['Alice Dupont', 'Jean Martin', 'Emilie Durand', 'Zoe Bernard'][Math.floor(i / 2) % 4], { x: 160, y: 720, size: 18 });
+    }
+    return [...await pdf.save()];
+  }, count));
+  const template = await syntheticPDF(2), scans = await syntheticPDF(8);
   const exam = { version: 2, id: 'exam', title: 'Attribution — Thermodynamique', template: { name: 'gabarit.pdf', pageCount: 2 }, nameRegion: { page: 1, x: .25, y: .12, w: .4, h: .04 }, questions: [{ id: 'q1', title: 'Diagramme', region: { page: 1, x: .15, y: .22, w: .3, h: .17 }, statement: 'Tracer le diagramme', expectedAnswer: 'Axes', maxPoints: 1, criteria: [{ id: 'c1', description: 'Axes', points: 1 }] }], page: 1, fit: true, zoom: 1 };
   const batch = { id: 'batch', examId: 'exam', title: 'Lot décembre', sourceName: 'copies-locales.pdf', hash: crypto.createHash('sha256').update(scans).digest('hex'), pageCount: 8, pagesPerCopy: 2, excludedPages: [], copies: Array.from({ length: 4 }, (_, i) => ({ id: `c${i}`, pages: [2 * i + 1, 2 * i + 2] })), adjustments: {}, reviewedAt: new Date().toISOString(), layoutKey: JSON.stringify([2, exam.nameRegion, exam.questions.map(q => [q.id, q.region])]) };
   const fixture = { format: 'copies-exam', version: 3, exam, document: { name: 'gabarit.pdf', bytes: template.toString('base64') }, batches: [{ batch, document: { name: 'copies-locales.pdf', bytes: scans.toString('base64') } }] };
@@ -83,7 +139,7 @@ async function main() {
   assert.equal(await page.locator('.identity-row').count(), 4); assert.equal(requests.length, 0);
   assert.ok((await state()).batches[0].copies.every(copy => !copy.identity?.read && !copy.identity?.assignment));
   assert.match(await page.locator('#readIdentities').innerText(), /Lancer l’identification/);
-  checked('Vue d’attribution et extraits des 4 copies réelles, sans appel réseau à l’ouverture');
+  checked('Vue d’attribution et extraits de 4 copies synthétiques, sans appel réseau à l’ouverture');
   assert.equal(await page.locator('#identityEngine,#identitySettings,#recognitionModel').count(), 0);
   assert.equal(await page.evaluate(() => typeof window.IdentityAI), 'undefined');
   assert.equal(await page.locator('.identity-engine,#identityPrivacy').count(), 0);
@@ -111,8 +167,16 @@ async function main() {
   assert.deepEqual(await page.locator('#identityState option').allTextContents(), ['Tous les états', 'Correspondance exacte', 'À vérifier', 'Identité à indiquer', 'Validées', 'Attribution manuelle']);
   assert.equal(await row(1).locator('.identity-content').innerText().then(text => /Copie \d|Lot décembre|pages \d|Lecture PaddleOCR/.test(text)), false);
   assert.equal(await row(1).locator('.identity-name-input').count(), 1);
-  assert.equal(await row(1).locator('.identity-view').getAttribute('aria-label'), 'Voir la copie');
-  assert.equal(await row(1).locator('.identity-view').innerText(), '');
+  assert.equal(await page.locator('[data-identity-action="view"],.identity-view').count(), 0);
+  assert.equal(await row(1).locator('.identity-image').getAttribute('aria-label'), 'Agrandir la zone Prénom Nom');
+  assert.equal(await row(1).locator('.identity-image').innerText(), '');
+  const nameInput = await row(1).locator('.identity-name-input').inputValue();
+  assert.equal(await checkImageZoom(1, 'identity-image-desktop'), 1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await checkImageZoom(1, 'identity-image-mobile'), 1);
+  assert.equal(await row(1).locator('.identity-name-input').inputValue(), nameInput);
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  checked('Agrandissement du nom/prénom, dézoom jusqu’à la page entière, réouverture et fermeture Échap sur ordinateur et mobile ; saisie en cours et attributions conservées, aucune icône œil ni requête réseau');
   await page.evaluate(() => { window.savedOCR = IdentityOCR.recognize; IdentityOCR.recognize = async () => { throw new Error('Modèle local indisponible (test).'); }; });
   await readCopy(2);
   assert.match(await page.locator('#identityNotice').innerText(), /Modèle local indisponible/); assert.equal(requests.length, 0);
@@ -168,17 +232,17 @@ async function main() {
   const restored = await state(); assert.match(await page.locator('#identitySummary').innerText(), /^4 \/ 4/);
   assert.notEqual(restored.exam.roster[2].id, before.exam.roster[2].id); assert.equal(restored.batches[0].copies[1].identity.assignment.studentId, restored.exam.roster[2].id);
   checked('Fermeture/rechargement et export/restauration : attributions préservées, identifiants renouvelés et remappés, clé exclue');
-  await readyRow(1); await row(1).locator('[data-identity-action="view"]').click(); await idle();
+  await openCopy(1);
   await page.locator('#copyRegionY').fill('13'); await page.locator('#copyRegionY').dispatchEvent('change'); await saved();
   await page.locator('#validateBatch').click(); await saved(); await identities(); await readyRow(1);
   assert.match(await row(1).innerText(), /À vérifier/); assert.match(await page.locator('#identitySummary').innerText(), /^3 \/ 4/);
   await manual(1, 'Alice', 'Dupont');
-  await readyRow(1); await row(1).locator('[data-identity-action="view"]').click(); await idle();
+  await openCopy(1);
   await page.locator('#copyZoneSelect').selectOption({ label: 'Q1 · Diagramme' }); await page.locator('#copyRegionX').fill('16'); await page.locator('#copyRegionX').dispatchEvent('change'); await saved();
   await page.locator('#validateBatch').click(); await saved(); await identities();
   assert.match(await page.locator('#identitySummary').innerText(), /^4 \/ 4/);
   checked('Modification de la zone d’identité : attribution à revoir ; modification d’une question : identité conservée');
-  await readyRow(1); await row(1).locator('[data-identity-action="view"]').click(); await idle();
+  await openCopy(1);
   await page.locator('#batchGrouping summary').click();
   await page.locator('#groupingRows input').nth(0).fill('3, 4'); await page.locator('#groupingRows input').nth(1).fill('1, 2');
   await page.locator('#applyGrouping').click(); await saved(); await page.locator('#validateBatch').click(); await saved(); await identities();
@@ -203,7 +267,7 @@ async function main() {
   await page.waitForFunction(() => document.getElementById('saveStatus').dataset.state === 'memory');
   const memoryExport = await backup('memory-identities.json'); assert.equal(memoryExport.data.batches[0].batch.copies[3].identity.assignment.lastName, 'Mémoire');
   await page.evaluate(() => { IDBObjectStore.prototype.put = window.savedPut; }); await manual(4, 'Sans', 'API');
-  assert.match(await page.locator('#identityNotice').innerText(), /Sauvegarde rétablie/);
+  assert.equal(await page.evaluate(async () => (await ExamStore.readSavedMetadata(document.getElementById('editorView').dataset.examId)).batches[0].copies[3].identity.assignment.lastName), 'API');
   checked('Échec de stockage : attribution disponible dans l’export de secours, puis sauvegardée après rétablissement');
   for (let i = 1; i <= 4; i++) await readyRow(i);
   for (let i = 1; i <= 4; i++) await readyRow(i);
@@ -462,6 +526,17 @@ async function main() {
   await page.locator('#cancelIdentities').click(); await idle(); responses.length = 0;
   assert.equal(await page.locator('#readIdentities').isEnabled(), true);
   checked('Régression 51 copies sans questions ni liste : compteur à 51 et explication avant validation ; validation accessible depuis Attribution, bouton activé puis lancement explicite sur les 51 copies');
+  const rotated = structuredClone(fixture);
+  rotated.exam.nameRegion.page = 2;
+  rotated.batches[0].batch.layoutKey = await page.evaluate(exam => BatchCore.layoutKey(exam), rotated.exam);
+  rotated.batches[0].batch.reviewedAt = new Date().toISOString();
+  rotated.batches[0].batch.copies[2].pages = [6, 5];
+  rotated.batches[0].batch.adjustments['5'] = { rotation: 90, angle: 2.5, dx: .01, dy: -.01, scale: 1, overrides: { name: { x: .72, y: .78, w: .25, h: .14 } } };
+  const rotatedFile = path.join(temporary, 'identity-image-adjusted.json'); await fs.writeFile(rotatedFile, JSON.stringify(rotated));
+  await page.locator('#libraryButton').click(); await page.waitForFunction(() => !document.getElementById('libraryView').hidden);
+  await importFile(rotatedFile); await identities();
+  assert.equal(await checkImageZoom(3, 'identity-image-adjusted'), 5);
+  checked('Zoom du nom/prénom sur la deuxième page du gabarit et une autre copie, pages réordonnées, zone individuelle près du bord, rotation et redressement conservés');
   assert.deepEqual(errors, []); assert.deepEqual(networkRequests, []); report.mockOCRCalls = requests.length; report.networkRequests = networkRequests;
 }
 main().then(async () => { await context?.close(); await fs.writeFile(path.join(output, 'identities-verification.json'), JSON.stringify(report, null, 2)); await fs.rm(path.join(output, 'identities-failure.png'), { force: true }); await fs.rm(temporary, { recursive: true, force: true }); console.log('Vérification étape 4 terminée.'); }).catch(async error => { console.error(error); if (page) { console.error('État:', await page.locator('#notice').innerText().catch(() => ''), await page.locator('#identityNotice').innerText().catch(() => '')); await page.screenshot({ path: path.join(output, 'identities-failure.png'), fullPage: true }).catch(() => {}); } await context?.close(); if (temporary) await fs.rm(temporary, { recursive: true, force: true }); process.exitCode = 1; });

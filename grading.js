@@ -13,8 +13,7 @@
     const path = document.createElementNS(svg.namespaceURI, 'path');
     path.setAttribute('d', {
       edit: 'm16 3 5 5-12 12-6 1 1-6L16 3Zm-2 2 5 5M4 15l5 5',
-      image: 'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5',
-      view: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z'
+      image: 'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5'
     }[type]);
     svg.append(path); return svg;
   };
@@ -30,7 +29,9 @@
         <div class="identity-filters grading-filters"><label>Lot<select id="gradingBatch"><option value="">Tous les lots</option></select></label><label>Note obtenue<select id="gradingScore"><option value="">Toutes les notes</option></select></label><label>État<select id="gradingState"><option value="all">Toutes les copies</option><option value="pending">À corriger</option><option value="review">À vérifier</option><option value="awaiting-validation">À valider</option><option value="validated">Validées</option><option value="manual">Notes manuelles</option></select></label><label class="identity-search">Rechercher<input id="gradingSearch" type="search" placeholder="Étudiant, lot ou n° de copie"></label><button id="rerunGrading" class="button secondary" type="button">Recorriger la sélection</button></div>
         <p id="gradingScope" class="grading-meta"></p><div id="gradingRows" class="grading-rows"></div><div class="identity-pagination grading-pagination"><button id="gradingPrevious" class="button secondary" type="button">Précédentes</button><span id="gradingPage"></span><button id="gradingNext" class="button secondary" type="button">Suivantes</button><button id="validateGrading" class="button primary" type="button" title="Valider toutes les réponses de la sélection, y compris les pages précédentes" hidden>Valider</button></div><p id="gradingValidationStatus" class="grading-meta" role="status" hidden></p>
         <dialog id="gradeEditDialog" aria-label="Modifier la note"><form id="gradeEditForm"><div class="grade-edit-crop"><img id="gradeEditImage" alt="Extrait de réponse à corriger"></div><fieldset class="grade-criteria"><legend>Critères parfaitement validés</legend><div id="gradeCriterionChoices"></div></fieldset><label class="field-label" for="gradeScore">Note calculée <span id="gradeMaximum"></span></label><input id="gradeScore" class="full-input" type="number" min="0" step="any" readonly><label class="field-label" for="gradeComment">Justification</label><textarea id="gradeComment" class="full-input" required maxlength="30000" rows="4"></textarea><p id="gradeEditError" class="grading-warning" role="alert"></p><div class="dialog-actions"><button id="cancelGradeEdit" class="button secondary" type="button">Annuler</button><button id="saveGradeEdit" class="button primary" type="submit">Enregistrer la note</button></div></form></dialog>
-        <dialog id="gradeImageDialog" aria-labelledby="gradeImageTitle"><div class="grade-image-heading"><h2 id="gradeImageTitle">Extrait de réponse</h2><div class="batch-import-actions"><button id="gradeImageMinus" class="button secondary" type="button" aria-label="Dézoomer vers la page entière">−</button><button id="gradeImagePlus" class="button secondary" type="button" aria-label="Agrandir l’extrait">+</button><button id="closeGradeImage" class="button primary" type="button">Fermer</button></div></div><div id="gradeImageViewport" class="grade-expanded"><img id="gradeExpandedImage" alt="Réponse agrandie"></div></dialog>`;
+        <dialog id="gradeImageDialog" class="crop-image-dialog" aria-labelledby="gradeImageTitle"><div class="crop-image-heading"><h2 id="gradeImageTitle">Extrait de réponse</h2><div class="batch-import-actions"><button id="gradeImageMinus" class="button secondary" type="button" aria-label="Dézoomer vers la page entière">−</button><button id="gradeImagePlus" class="button secondary" type="button" aria-label="Agrandir l’extrait">+</button><button id="closeGradeImage" class="button primary" type="button">Fermer</button></div></div><div id="gradeImageViewport" class="crop-expanded"><img id="gradeExpandedImage" alt="Réponse agrandie"></div></dialog>`;
+      const zoneSelect = el('select', 'full-input'); zoneSelect.id = 'gradeImageZone'; zoneSelect.hidden = true; zoneSelect.setAttribute('aria-label', 'Zone de réponse à agrandir');
+      $('gradeImageViewport').before(zoneSelect);
       this.observer = new IntersectionObserver(entries => { for (const entry of entries) if (entry.isIntersecting) { this.observer.unobserve(entry.target); void this.loadRow(entry.target); } }, { rootMargin: '300px' });
       this.bind();
     }
@@ -141,6 +142,7 @@
       for (const n of document.querySelectorAll('#gradingView button,#gradingView input,#gradingView select,#gradingView textarea')) n.disabled = busy;
       $('gradeImageMinus').disabled = busy || !this.expandedPage || this.imageZoom <= this.minimumImageZoom;
       $('gradeImagePlus').disabled = busy || !this.expandedPage || this.imageZoom >= 3;
+      $('gradeImageZone').disabled = busy;
       for (const input of document.querySelectorAll('#gradeCriterionChoices input')) input.disabled = busy || Number(input.dataset.points) === 0;
       $('cancelGrading').hidden = !this.running; $('cancelGrading').disabled = !this.running || this.stopRequested;
       const remaining = this.filtered.filter(i => this.needsGrading(i)).length;
@@ -160,7 +162,7 @@
         const item = this.rowItem(row); if (!item) continue;
         for (const button of row.querySelectorAll('[data-grade-action]')) {
           const action = button.dataset.gradeAction;
-          button.disabled = busy || (action !== 'view' && row.dataset.loaded !== 'true') || (['edit', 'correct', 'use-auto'].includes(action) && !this.eligible(item)) || (action === 'correct' && !this.canCorrect(item)) || (action === 'use-auto' && !item.autoCurrent);
+          button.disabled = busy || row.dataset.loaded !== 'true' || (['edit', 'correct', 'use-auto'].includes(action) && !this.eligible(item)) || (action === 'correct' && !this.canCorrect(item)) || (action === 'use-auto' && !item.autoCurrent);
         }
       }
     }
@@ -173,7 +175,9 @@
       for (const item of pageItems) {
         const { copy, ctx, record, question: q } = item, row = el('article', 'grading-row'); row.dataset.copyId = copy.id; row.dataset.copyNumber = item.number; row.dataset.questionId = q?.id || '';
         const crop = el('div', 'grading-crop'), image = el('img'); image.alt = `Réponse à ${q?.title || 'la question'} · copie ${item.number}`;
-        crop.append(image, el('p', 'grading-meta crop-loading', ctx.error || 'Chargement de l’extrait…'));
+        const strip = el('div', 'grading-crop-strip');
+        if (ctx.regions?.length > 1) image.style.minWidth = `${ctx.regions.length * 220}px`;
+        strip.append(image); crop.append(strip, el('p', 'grading-meta crop-loading', ctx.error || 'Chargement de l’extrait…'));
         const content = el('div', 'grading-content');
         if (this.allQuestions()) content.append(el('h3', 'grade-question-title', this.questionLabel(q)));
         const scoreLine = el('div', 'grade-score-line'), tools = el('div', 'grade-tools');
@@ -198,11 +202,14 @@
           score = el('p', 'grade-score previous', `Ancienne note : ${fmt(previous.score)} / ${fmt(previous.maxPoints)}`);
           content.append(el('p', 'grade-comment', previous.comment), el('p', 'grading-warning', 'La réponse, le cadrage, le barème ou la règle de notation a changé. Cette ancienne note doit être revue.'));
         } else score = el('p', 'grade-score pending', 'Pas encore de note');
-        for (const [action, label] of [['edit', item.result ? 'Modifier la note' : 'Noter manuellement'], ['image', 'Agrandir l’extrait'], ['view', 'Voir la copie']]) {
+        for (const [action, label] of [['edit', item.result ? 'Modifier la note' : 'Noter manuellement'], ['image', 'Agrandir l’extrait']]) {
           const button = el('button', action === 'edit' ? 'grade-edit' : 'grade-icon'); button.type = 'button'; button.dataset.gradeAction = action;
           button.setAttribute('aria-label', label); button.title = label; button.append(icon(action));
           if (action === 'edit') button.append(el('span', '', 'Modifier'));
-          button.addEventListener('click', () => { if (action === 'edit') void this.edit(item); else if (action === 'image') void this.enlarge(item); else this.hooks.openCopy(item.batch.id, copy.id, q?.region?.page || 1, q?.id); }); tools.append(button);
+          button.addEventListener('click', () => {
+            if (action === 'edit') void this.edit(item);
+            else if (action === 'image') void this.enlarge(item);
+          }); tools.append(button);
         }
         scoreLine.append(score, tools);
         if (item.autoCurrent && record.automatic.needsReview && !item.confirmedCurrent) content.append(el('p', 'grading-warning', `Signalement du LLM : ${record.automatic.reviewReason}`));
@@ -221,22 +228,21 @@
       }
       this.sync();
     }
-    async image(item) {
+    async image(item, layout = 'horizontal') {
       if (item.ctx.error) throw new Error(item.ctx.error);
       // Image cache is independent of the rubric; changing marks does not
       // change the pixels, but source keys still invalidate saved grades.
-      const key = JSON.stringify([item.batch.hash, item.ctx.sourcePage, item.ctx.adjustment.rotation, item.ctx.adjustment.angle, item.ctx.region]), generation = this.generation;
+      const key = JSON.stringify([layout, item.batch.hash, item.ctx.regions.map(r => [r.sourcePage, r.adjustment.rotation, r.adjustment.angle, r.region])]), generation = this.generation;
       if (this.images.has(key)) return this.images.get(key);
       const task = this.cropQueue.catch(() => {}).then(async () => {
         if (generation !== this.generation) throw new Error('Affichage fermé.');
         if (this.images.has(key)) return this.images.get(key);
-        const page = await this.renderImagePage(item), canvas = BatchPDF.cropCanvas(page, item.ctx.region);
-        if (!canvas) throw new Error('Extrait hors de la page. Ajustez la zone dans Copies.');
+        const pdf = await this.imagePDF(item), canvas = await BatchPDF.answerCanvas(pdf, item.ctx.regions, undefined, layout);
         const src = canvas.toDataURL('image/png'); this.images.set(key, src); if (this.images.size > 32) this.images.delete(this.images.keys().next().value); return src;
       });
       this.cropQueue = task.then(() => {}, () => {}); return task;
     }
-    async renderImagePage(item) {
+    async imagePDF(item) {
       if (item.ctx.error) throw new Error(item.ctx.error);
       let pdf = this.pdfs.get(item.batch.id);
       if (!pdf) {
@@ -244,7 +250,10 @@
         pdf = await BatchPDF.open(source); this.pdfs.set(item.batch.id, pdf);
         if (this.pdfs.size > 2) { const first = this.pdfs.keys().next().value; await this.pdfs.get(first).destroy(); this.pdfs.delete(first); }
       }
-      return BatchPDF.renderPage(pdf, item.ctx.sourcePage, item.ctx.adjustment);
+      return pdf;
+    }
+    async renderImagePage(item, region = item.ctx.regions[0]) {
+      return BatchPDF.renderPage(await this.imagePDF(item), region.sourcePage, region.adjustment);
     }
     async loadRow(row) {
       const item = this.rowItem(row); if (!item) return;
@@ -292,7 +301,7 @@
           active.add(item); progress();
           let timeout = false, timer;
           try {
-            const image = await this.image(item); if (this.stopRequested || stopped) continue;
+            const image = await this.image(item, 'vertical'); if (this.stopRequested || stopped) continue;
             timer = setTimeout(() => { timeout = true; controller.abort(); }, Math.max(1000, Math.min(credentials.timeoutMs || 120000, 300000)));
             const result = await GradingAI.correct({ image, question: q, key: credentials.key, model: credentials.model, reasoningEffort: credentials.reasoningEffort, signal: controller.signal });
             clearTimeout(timer);
@@ -367,22 +376,25 @@
       if (item.record.manual && !await this.hooks.confirm('Utiliser la correction GPT ?', `La note retenue pour cette copie deviendra ${fmt(automatic.score)} / ${fmt(automatic.maxPoints)}. Justification GPT : ${automatic.comment}`, 'Utiliser cette correction')) return;
       await this.putManual(item, automatic.criteria, automatic.comment, 'accepted-auto');
     }
-    async enlarge(item) {
+    async enlarge(item, index = 0) {
       if (this.busy || this.externalBusy) return;
       this.setBusy(true); const generation = this.generation;
       try {
         const task = this.cropQueue.catch(() => {}).then(async () => {
           if (generation !== this.generation) throw new Error('Affichage fermé.');
-          return this.renderImagePage(item);
+          return this.renderImagePage(item, item.ctx.regions[index]);
         });
         this.cropQueue = task.then(() => {}, () => {});
-        this.expandedPage = await task; this.expandedRegion = { ...item.ctx.region };
+        this.expandedPage = await task; this.expandedRegion = { ...item.ctx.regions[index].region };
+        this.expandedItem = item;
         const crop = BatchPDF.cropCanvas(this.expandedPage, this.expandedRegion);
         if (!crop) throw new Error('Extrait hors de la page. Ajustez la zone dans Copies.');
         this.expandedCropSource = crop.toDataURL('image/png');
         this.imageZoom = 1; this.minimumImageZoom = Math.min(this.expandedRegion.w, this.expandedRegion.h);
-        $('gradeImageTitle').textContent = `${item.question.title} · copie ${item.number} · page ${item.question.region.page}`;
-        this.renderExpandedImage(); await $('gradeExpandedImage').decode(); $('gradeImageDialog').showModal(); this.sizeExpandedImage();
+        $('gradeImageZone').replaceChildren(...item.ctx.regions.map((r, i) => new Option(`Zone ${i + 1} · page ${r.templatePage}`, String(i))));
+        $('gradeImageZone').value = String(index); $('gradeImageZone').hidden = item.ctx.regions.length < 2;
+        $('gradeImageTitle').textContent = `${item.question.title} · copie ${item.number} · page ${item.ctx.regions[index].templatePage}`;
+        this.renderExpandedImage(); await $('gradeExpandedImage').decode(); if (!$('gradeImageDialog').open) $('gradeImageDialog').showModal(); this.sizeExpandedImage();
       }
       catch (error) { this.message(error.message, true); }
       finally { this.setBusy(false); }
@@ -397,17 +409,17 @@
         image.src = BatchPDF.cropCanvas(this.expandedPage, region).toDataURL('image/png');
       }
       image.style.width = `${Math.max(1, this.imageZoom) * 100}%`;
-      image.style.maxHeight = this.imageZoom > 1 ? 'none' : 'calc(var(--grade-image-height, 70vh) - 2px)';
+      image.style.maxHeight = this.imageZoom > 1 ? 'none' : 'calc(var(--crop-image-height, 70vh) - 2px)';
       viewport.scrollTo(0, 0); this.sync();
     }
     sizeExpandedImage() {
       const dialog = $('gradeImageDialog'); if (!dialog.open) return;
-      const style = getComputedStyle(dialog), heading = dialog.querySelector('.grade-image-heading');
-      const available = innerHeight - 34 - heading.offsetHeight - 15 - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      dialog.style.setProperty('--grade-image-height', `${Math.max(80, Math.min(innerHeight * .7, available))}px`);
+      const style = getComputedStyle(dialog), heading = dialog.querySelector('.crop-image-heading');
+      const available = innerHeight - 34 - heading.offsetHeight - $('gradeImageZone').offsetHeight - 15 - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      dialog.style.setProperty('--crop-image-height', `${Math.max(80, Math.min(innerHeight * .7, available))}px`);
     }
     clearExpandedImage() {
-      this.expandedPage = null; this.expandedRegion = null; this.expandedCropSource = null;
+      this.expandedPage = null; this.expandedRegion = null; this.expandedCropSource = null; this.expandedItem = null;
       $('gradeExpandedImage').removeAttribute('src');
     }
     bind() {
@@ -424,6 +436,7 @@
       $('cancelGradeEdit').addEventListener('click', () => $('gradeEditDialog').close());
       $('gradeEditForm').addEventListener('submit', event => { event.preventDefault(); void this.putManual(this.editItem, this.manualCriteria(), $('gradeComment').value, 'manual'); });
       $('closeGradeImage').addEventListener('click', () => $('gradeImageDialog').close());
+      $('gradeImageZone').addEventListener('change', () => { if (this.expandedItem) void this.enlarge(this.expandedItem, Number($('gradeImageZone').value)); });
       $('gradeImageDialog').addEventListener('close', () => this.clearExpandedImage());
       window.addEventListener('resize', () => this.sizeExpandedImage());
       for (const [id, factor] of [['gradeImageMinus', 1 / 1.25], ['gradeImagePlus', 1.25]]) $(id).addEventListener('click', () => {

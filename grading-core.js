@@ -7,7 +7,7 @@
   function issues(q) {
     if (!q) return ['Ajoutez une question dans Configuration.'];
     const result = [];
-    if (!q.region) result.push('Définissez la zone de cette question.');
+    if (!BatchCore.questionRegions(q).length) result.push('Définissez une zone de cette question.');
     if (!q.statement.trim() || !q.expectedAnswer.trim()) result.push('Complétez l’énoncé et la réponse attendue.');
     if (!Number.isFinite(q.maxPoints) || q.maxPoints <= 0) result.push('Renseignez un nombre de points strictement positif.');
     if (!q.criteria.length || q.criteria.some(c => !c.description.trim() || !Number.isFinite(c.points) || c.points < 0) || Math.abs(q.criteria.reduce((sum, c) => sum + c.points, 0) - q.maxPoints) > EPS) result.push('Complétez le barème : la somme des critères doit être égale au total.');
@@ -18,15 +18,23 @@
     return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(n => n.toString(16).padStart(2, '0')).join('');
   }
   function context(exam, batch, copy, q, key) {
-    if (!q?.region) return { error: 'Définissez la zone de la question dans Configuration.' };
-    const sourcePage = copy.pages[q.region.page - 1];
-    if (!sourcePage) return { error: 'La page de cette question manque dans la copie.' };
-    const adjustment = batch.adjustments[sourcePage] || BatchCore.defaultAdjustment();
-    const region = BatchCore.effectiveRegions(exam, q.region.page, adjustment).find(r => r.id === q.id)?.region;
-    if (!region || BatchCore.outside(region)) return { error: 'La zone de réponse dépasse de la page. Ajustez-la dans Copies.' };
+    const zones = BatchCore.questionRegions(q);
+    if (!zones.length) return { error: 'Définissez une zone de la question dans Configuration.' };
+    const regions = [];
+    for (const zone of zones) {
+      const sourcePage = copy.pages[zone.region.page - 1];
+      if (!sourcePage) return { error: `La page ${zone.region.page} de cette question manque dans la copie.` };
+      const adjustment = batch.adjustments[sourcePage] || BatchCore.defaultAdjustment();
+      const region = BatchCore.effectiveRegions(exam, zone.region.page, adjustment).find(r => r.id === zone.id)?.region;
+      if (!region || BatchCore.outside(region)) return { error: `Une zone de réponse dépasse de la page ${zone.region.page}. Ajustez-la dans Copies.` };
+      regions.push({ zoneId: zone.id, templatePage: zone.region.page, sourcePage, adjustment, region });
+    }
+    const { sourcePage, adjustment, region } = regions[0];
     const round = n => Math.round(n * 1000000) / 1000000;
-    const sourceKey = JSON.stringify(['grading-v1', batch.hash, copy.pages, sourcePage, adjustment.rotation, round(adjustment.angle), [region.x, region.y, region.w, region.h].map(round), key]);
-    return { sourceKey, sourcePage, adjustment, region, question: q };
+    const sourceKey = JSON.stringify(regions.length === 1
+      ? ['grading-v1', batch.hash, copy.pages, sourcePage, adjustment.rotation, round(adjustment.angle), [region.x, region.y, region.w, region.h].map(round), key]
+      : ['grading-v2', batch.hash, copy.pages, regions.map(r => [r.sourcePage, r.adjustment.rotation, round(r.adjustment.angle), [r.region.x, r.region.y, r.region.w, r.region.h].map(round)]), key]);
+    return { sourceKey, sourcePage, adjustment, region, regions, question: q };
   }
   function resultState(record, ctx) {
     // Both origins use the historical `manual` storage slot. Only an actual
@@ -50,7 +58,7 @@
     if (previous === current) return true;
     try {
       const before = JSON.parse(previous), after = JSON.parse(current);
-      return Array.isArray(before) && Array.isArray(after) && before.length === 8 && after.length === 8 && before[0] === 'grading-v1' && JSON.stringify(before.slice(0, -1)) === JSON.stringify(after.slice(0, -1));
+      return Array.isArray(before) && Array.isArray(after) && ((before.length === 8 && before[0] === 'grading-v1') || (before.length === 5 && before[0] === 'grading-v2')) && before.length === after.length && JSON.stringify(before.slice(0, -1)) === JSON.stringify(after.slice(0, -1));
     } catch { return false; }
   }
   function criterionResult(value, q) {

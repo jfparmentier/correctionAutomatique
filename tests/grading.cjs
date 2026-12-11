@@ -40,6 +40,7 @@ async function backup(name) { const download = await downloadExamBackup(page); c
 async function manual(n, checked, comment) { await readyRow(n); await row(n).locator('[data-grade-action="edit"]').click(); for (const [i, value] of checked.entries()) await page.locator('#gradeCriterionChoices input').nth(i).setChecked(value); if (comment !== undefined) await page.locator('#gradeComment').fill(comment); await page.locator('#saveGradeEdit').click(); await idle(); await saved(); }
 async function checkImageZoom(n, screenshot) {
   await readyRow(n);
+  assert.equal(await page.locator('[data-grade-action="view"]').count(), 0);
   const before = await state(), calls = requests.length, questionId = await row(n).getAttribute('data-question-id');
   const crop = await row(n).locator('.grading-crop img').getAttribute('src');
   await row(n).locator('[data-grade-action="image"]').click(); await page.locator('#gradeImageDialog').waitFor({ state: 'visible' });
@@ -102,7 +103,7 @@ async function launch(gradingReasoningEffort, gradingConcurrency) {
 async function main() {
   temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'copies-grading-')); await fs.mkdir(output, { recursive: true }); await launch(); report.browser = context.browser().version();
   await page.locator('#settingsButton').click();
-  assert.equal(await page.getByLabel('Corrections simultanées', { exact: true }).inputValue(), '5');
+  assert.equal(await page.getByLabel('Corrections et analyses simultanées', { exact: true }).inputValue(), '5');
   assert.equal(await page.getByLabel('Niveau de raisonnement pour la correction').inputValue(), 'low');
   await page.locator('[data-close="settingsDialog"]').click();
   await context.close(); await launch('invalid', 11); await page.locator('#settingsButton').click();
@@ -298,11 +299,11 @@ async function main() {
   await library(); await importFile(original.file); await grading(); await choose(0); await readyRow(1); assert.match(await row(1).locator('.grade-score').innerText(), /^0,5 \/ 2/);
   const restored = await backup('restored.json'); assert.notEqual(restored.data.exam.questions[0].id, original.data.exam.questions[0].id); assert.equal(Object.keys(restored.data.batches[0].batch.copies[0].grades)[0], restored.data.exam.questions[0].id);
   checked('Rechargement et export/restauration : notes, commentaires et décisions conservés ; questions remappées et clé exclue');
-  await choose(1); await readyRow(1); await row(1).locator('[data-grade-action="view"]').click(); await idle(); assert.equal(await page.locator('#copyPageLabel').innerText(), 'Page 2 / 2'); assert.equal(await page.locator('#copyZoneSelect').inputValue(), restored.data.exam.questions[1].id);
+  await choose(1); await page.locator('#batchesTab').click(); await idle(); await page.locator('#copyCards .copy-card').first().click(); await idle(); await page.locator('#nextCopyPage').click(); await idle(); await page.locator('#copyZoneSelect').selectOption(restored.data.exam.questions[1].id); assert.equal(await page.locator('#copyPageLabel').innerText(), 'Page 2 / 2');
   await page.locator('#copyRegionX').fill('15'); await page.locator('#copyRegionX').dispatchEvent('change'); await saved(); await page.locator('#validateBatch').click(); await saved(); await grading(); await choose(1);
   assert.match(await row(1).innerText(), /Ancienne note/); assert.match(await page.locator('#gradingSummary').innerText(), /^3 \/ 4/); assert.match(await page.locator('#runGrading').innerText(), /1 copie/);
   responses.push(result([3])); await page.locator('#runGrading').click(); await idle(); await saved(); await choose(0); assert.match(await page.locator('#gradingSummary').innerText(), /^4 \/ 4/);
-  checked('Voir la copie ouvre la bonne page et zone ; un recadrage périme uniquement la note de la question et de la copie concernées');
+  checked('Un recadrage depuis Copies périme uniquement la note de la question et de la copie concernées');
   const beforeRubricChange = (await state())[0].copies.map(c => structuredClone(c.grades));
   await page.locator('#configurationTab').click(); await idle(); await page.locator('#zoneList .zone-item').nth(1).click(); await page.locator('#rubricRows textarea').first().fill('Axes et unités, avec justification explicite'); await saved(); await grading(); await choose(0);
   assert.match(await page.locator('#gradingSummary').innerText(), /^2 \/ 4.*2 à vérifier/);

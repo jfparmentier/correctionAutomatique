@@ -15,7 +15,7 @@
   let exams = [], current = null, pdf = null, documentData = null;
   let selection = null, tool = 'select', drag = null, naturalWidth = 0;
   let locked = true, generating = false, initialized = false, proposal = null, controller = null;
-  let batchBusy = false, identityBusy = false, gradingBusy = false;
+  let batchBusy = false, identityBusy = false, gradingBusy = false, reportBusy = false;
   let pdfExportBusy = false, pdfExportController = null;
   let saveTimer, queue = Promise.resolve(), revision = 0, confirmResolve = null;
   let lastSavedRevision = 0;
@@ -50,16 +50,24 @@
     identity: (batchId, copyId) => { void showResultTarget('identities', batchId, copyId); },
     question: (id, batchId, copyId) => { void showResultTarget('grading', batchId, copyId, id); }
   });
-  const statistics = new StatisticsWorkspace({ store });
+  const statistics = new StatisticsWorkspace({
+    store, download, settings: openSettings,
+    busy: value => { reportBusy = value; sync(); },
+    getCredentials: () => ({ key, model: models.analysis, reasoningEffort: gradingReasoningEffort, concurrency: gradingConcurrency, timeoutMs: Number(config.timeoutMs) || 120000, synthesisTimeoutMs: Number(config.confusionSynthesisTimeoutMs) || 300000 }),
+    question: (id, batchId, copyId) => { void showResultTarget('grading', batchId, copyId, id); },
+    save: async () => { change(); if (!await flush()) throw new Error('Sauvegarde du rapport impossible.'); }
+  });
 
   const freshExam = title => ({ version: 2, id: uid(), title, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), template: null, nameRegion: null, questions: [], roster: [], page: 1, fit: true, zoom: 1 });
   const freshQuestion = index => ({ id: uid(), title: `Question ${index}`, region: null, statement: '', expectedAnswer: '', maxPoints: 1, criteria: [{ id: uid(), description: '', points: 1 }] });
   const question = () => selection?.type === 'question' ? current?.questions.find(q => q.id === selection.id) : null;
-  const activeRegion = () => selection?.type === 'name' ? current?.nameRegion : question()?.region;
+  const questionRegions = q => BatchCore.questionRegions(q);
+  const activeZone = () => questionRegions(question()).find(r => r.id === selection?.zoneId) || questionRegions(question())[0];
+  const activeRegion = () => selection?.type === 'name' ? current?.nameRegion : activeZone()?.region;
   const rubricSum = q => q.criteria.reduce((total, c) => total + (Number.isFinite(c.points) ? c.points : 0), 0);
   function issues(q) {
     const result = [];
-    if (!q.region) result.push('zone de réponse');
+    if (!questionRegions(q).length) result.push('zone de réponse');
     if (!q.title.trim()) result.push('intitulé');
     if (!q.statement.trim()) result.push('énoncé');
     if (!q.expectedAnswer.trim()) result.push('réponse attendue');
@@ -106,15 +114,15 @@
     await queue; return success;
   }
   function sync() {
-    const disabled = locked || generating || batchBusy || identityBusy || gradingBusy;
+    const disabled = locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy;
     const hasDocument = !!(pdf && current);
     for (const id of ['firstExamButton', 'createExamCard', 'importBackupButton', 'settingsButton', 'libraryButton', 'importButton', 'emptyImportButton', 'renameExamTitle', 'renameExamSubmit', 'pdfInput', 'backupInput']) $(id).disabled = disabled;
     for (const button of document.querySelectorAll('[data-exam-step]')) button.disabled = disabled || !current;
-    batches.externalBusy = locked || generating || identityBusy || gradingBusy; batches.sync();
-    identities.externalBusy = locked || generating || batchBusy || gradingBusy; identities.sync();
-    grading.externalBusy = locked || generating || batchBusy || identityBusy; grading.sync();
+    batches.externalBusy = locked || generating || identityBusy || gradingBusy || reportBusy; batches.sync();
+    identities.externalBusy = locked || generating || batchBusy || gradingBusy || reportBusy; identities.sync();
+    grading.externalBusy = locked || generating || batchBusy || identityBusy || reportBusy; grading.sync();
     results.externalBusy = disabled; results.sync();
-    statistics.externalBusy = disabled; statistics.sync();
+    statistics.externalBusy = locked || generating || batchBusy || identityBusy || gradingBusy; statistics.sync();
     for (const element of document.querySelectorAll('.exam-card button,.zone-item,#questionForm input,#questionForm textarea,#questionForm button')) element.disabled = disabled;
     for (const id of ['addQuestion', 'zoomIn', 'zoomOut', 'fitPage']) $(id).disabled = disabled || !hasDocument;
     $('previousPage').disabled = disabled || !hasDocument || current.page <= 1;
@@ -122,14 +130,16 @@
     $('selectionLayer').classList.toggle('busy', disabled);
     $('pageLabel').textContent = hasDocument ? `Page ${current.page} / ${pdf.numPages}` : 'Page — / —';
     const q = question();
-    $('generateExpected').disabled = disabled || !q?.statement.trim() || !hasDocument || !q?.region;
+    $('generateExpected').disabled = disabled || !q?.statement.trim() || !hasDocument || !questionRegions(q).length;
+    $('addResponseZone').disabled = disabled || !hasDocument || !q || questionRegions(q).length >= 100;
+    $('addResponseZone').setAttribute('aria-pressed', tool === 'add-region');
     $('generateRubric').disabled = disabled || !q?.statement.trim() || !q?.expectedAnswer.trim() || !(q?.maxPoints > 0);
     $('addCriterion').disabled = disabled || !q || q.criteria.length >= 100;
     $('cancelGeneration').hidden = !generating;
     $('cancelGeneration').disabled = false;
     $('addQuestion').setAttribute('aria-pressed', tool === 'question');
     $('selectionLayer').dataset.mode = tool;
-    $('toolHint').textContent = !pdf ? 'Importez votre feuille réponse pour définir les zones.' : tool === 'name' ? 'Tracez le cadre contenant le prénom et le nom de l’étudiant.' : tool === 'question' ? 'Tracez une zone de réponse pour créer une nouvelle question.' : tool === 'redraw' ? 'Tracez la nouvelle zone de réponse de cette question sur la page.' : 'Cliquez sur une zone pour la configurer. Déplacez le cadre ou ajustez ses coins.';
+    $('toolHint').textContent = !pdf ? 'Importez votre feuille réponse pour définir les zones.' : tool === 'name' ? 'Tracez le cadre contenant le prénom et le nom de l’étudiant.' : tool === 'question' ? 'Tracez une zone de réponse pour créer une nouvelle question.' : tool === 'add-region' ? 'Choisissez la page, puis tracez une zone supplémentaire pour cette question. Échap pour annuler.' : tool === 'redraw' ? 'Tracez la nouvelle zone de réponse de cette question sur la page.' : 'Cliquez sur une zone pour la configurer. Déplacez le cadre ou ajustez ses coins.';
     renderNavigation();
   }
   function renderNavigation() {
@@ -197,7 +207,7 @@
     sync();
   }
   async function duplicateExam(id) {
-    if (locked || generating || batchBusy || identityBusy || gradingBusy) return;
+    if (locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy) return;
     locked = true; sync(); let duplicate;
     try {
       const source = exams.find(exam => exam.id === id);
@@ -210,6 +220,7 @@
       // Copy configuration explicitly: student data and workflow state stay behind.
       candidate.questions = source.questions.map(q => ({
         id: uid(), title: q.title, region: structuredClone(q.region), statement: q.statement,
+        ...(q.additionalRegions ? { additionalRegions: q.additionalRegions.map(r => ({ ...r, id: uid() })) } : {}),
         expectedAnswer: q.expectedAnswer, maxPoints: q.maxPoints,
         criteria: q.criteria.map(c => ({ id: uid(), description: c.description, points: c.points }))
       }));
@@ -222,7 +233,7 @@
     if (duplicate) $('examGrid').querySelector(`[data-exam-id="${duplicate.id}"] .exam-card-open`)?.focus();
   }
   async function deleteExam(id) {
-    if (locked || generating || batchBusy || identityBusy || gradingBusy) return;
+    if (locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy) return;
     const exam = exams.find(exam => exam.id === id); if (!exam) return;
     locked = true; sync();
     try {
@@ -251,12 +262,14 @@
     renderZones(); updateQuestionValidation();
   }
   function zoneItem(type, q, index) {
-    const region = type === 'name' ? current.nameRegion : q.region;
+    const region = type === 'name' ? current.nameRegion : questionRegions(q)[0]?.region;
     const active = selection?.type === type && (type === 'name' || selection.id === q.id);
     const item = node('button', `zone-item${type === 'name' ? ' identity-item' : ''}${active ? ' active' : ''}`); item.type = 'button';
     item.dataset.zone = type === 'name' ? 'name' : q.id;
     item.append(node('span', 'zone-symbol', type === 'name' ? 'Aa' : `Q${index + 1}`));
-    const label = node('span', 'zone-item-content'); label.append(node('strong', '', type === 'name' ? 'Prénom Nom' : q.title || `Question ${index + 1}`), node('small', '', `${region ? `Page ${region.page}` : 'Zone à définir'}${q ? ` · ${number(q.maxPoints)} pt` : ''}`));
+    const regions = q ? questionRegions(q) : [], pages = [...new Set(regions.map(r => r.region.page))];
+    const location = regions.length > 1 ? `${regions.length} zones · page${pages.length > 1 ? 's' : ''} ${pages.join(', ')}` : region ? `Page ${region.page}` : 'Zone à définir';
+    const label = node('span', 'zone-item-content'); label.append(node('strong', '', type === 'name' ? 'Prénom Nom' : q.title || `Question ${index + 1}`), node('small', '', `${location}${q ? ` · ${number(q.maxPoints)} pt` : ''}`));
     const complete = type === 'name' ? !!region : issues(q).length === 0;
     item.append(label, node('span', `zone-status${complete ? ' complete' : ''}`, complete ? '✓' : 'À faire'));
     item.addEventListener('click', () => { void selectZone(type, q?.id); });
@@ -277,9 +290,24 @@
       $('questionHeading').textContent = `Question ${current.questions.indexOf(q) + 1}`;
       $('questionTitle').value = q.title; $('statement').value = q.statement;
       $('expectedAnswer').value = q.expectedAnswer; $('maxPoints').value = q.maxPoints ?? '';
-      renderCriteria(); updateQuestionValidation();
+      renderResponseZones(); renderCriteria(); updateQuestionValidation();
     }
     renderOverlays(); updateCrop(); renderZones(); sync();
+  }
+  function renderResponseZones() {
+    const q = question(); $('responseZoneList').replaceChildren();
+    if (!q) return;
+    const regions = questionRegions(q);
+    if (!regions.length) $('responseZoneList').append(node('p', 'field-help', 'Aucune zone. Tracez un cadre sur le PDF.'));
+    regions.forEach((zone, index) => {
+      const row = node('div', 'response-zone-row');
+      const select = node('button', `response-zone-select${activeZone()?.id === zone.id ? ' active' : ''}`, `Zone ${index + 1} · page ${zone.region.page}`);
+      select.type = 'button'; select.setAttribute('aria-pressed', String(activeZone()?.id === zone.id));
+      select.addEventListener('click', () => { void selectZone('question', q.id, zone.id); });
+      const remove = node('button', 'text-button danger-text', 'Retirer'); remove.type = 'button'; remove.setAttribute('aria-label', `Retirer la zone ${index + 1}`);
+      remove.addEventListener('click', () => { selection.zoneId = zone.id; commitRegion(null); });
+      row.append(select, remove); $('responseZoneList').append(row);
+    });
   }
   function renderCriteria() {
     const q = question(); $('rubricRows').replaceChildren();
@@ -334,7 +362,7 @@
     $('paper').style.width = `${width}px`; $('zoomLabel').value = `${Math.round(width / naturalWidth * 100)} %`;
   }
   async function openExam(id) {
-    if (locked || generating || batchBusy || identityBusy || gradingBusy) return;
+    if (locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy) return;
     locked = true; sync();
     try {
       await batches.close(); await identities.close(); await grading.close(); results.close(); statistics.close(); await flush();
@@ -359,7 +387,7 @@
     finally { locked = false; sync(); }
   }
   async function showLibrary() {
-    if (locked || generating || batchBusy || identityBusy || gradingBusy) return;
+    if (locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy) return;
     locked = true; sync(); await batches.close(); await identities.close(); await grading.close(); results.close(); statistics.close(); await flush();
     current = null; documentData = null; selection = null; clearTimeout(progressTimer); progressVersion++; stepProgress = {}; progressExamId = null;
     if (pdf) void pdf.destroy(); pdf = null;
@@ -377,13 +405,14 @@
     } catch (error) { notice(`Page illisible : ${error.message}`, true); }
     finally { locked = false; $('renderProgress').hidden = true; sync(); }
   }
-  async function selectZone(type, id) {
+  async function selectZone(type, id, zoneId) {
     if (locked || generating || !current) return;
     const q = type === 'question' ? current.questions.find(q => q.id === id) : null;
-    const region = type === 'name' ? current.nameRegion : q?.region;
+    const zone = questionRegions(q).find(r => r.id === zoneId) || questionRegions(q)[0];
+    const region = type === 'name' ? current.nameRegion : zone?.region;
     if (region && pdf && region.page !== current.page) await changePage(region.page);
     if (region && region.page !== current.page) return;
-    selection = { type, id }; tool = 'select'; renderConfiguration();
+    selection = { type, id, zoneId: zone?.id }; tool = 'select'; renderConfiguration();
     if (!region && pdf) { tool = type === 'name' ? 'name' : 'redraw'; sync(); }
   }
   function setTool(mode) { if (!pdf || locked || generating) return; tool = mode; sync(); }
@@ -403,11 +432,12 @@
   function renderOverlays() {
     $('otherRegions').replaceChildren();
     if (!current || !pdf) { $('selectionBox').hidden = true; return; }
-    const regions = [{ type: 'name', region: current.nameRegion, title: 'Prénom Nom' }, ...current.questions.map((q, index) => ({ type: 'question', id: q.id, region: q.region, title: `Q${index + 1}` }))];
+    const regions = [{ type: 'name', region: current.nameRegion, title: 'Prénom Nom' }, ...current.questions.flatMap((q, index) => questionRegions(q).map((r, i) => ({ type: 'question', id: q.id, zoneId: r.id, region: r.region, title: `Q${index + 1}${questionRegions(q).length > 1 ? ` · zone ${i + 1}` : ''}` })))];
     for (const entry of regions) {
-      if (!entry.region || entry.region.page !== current.page || (selection?.type === entry.type && (entry.type === 'name' || selection.id === entry.id))) continue;
+      if (!entry.region || entry.region.page !== current.page || (selection?.type === entry.type && (entry.type === 'name' || (selection.id === entry.id && activeZone()?.id === entry.zoneId)))) continue;
       const box = node('div', `region-ghost${entry.type === 'name' ? ' name-region' : ''}`);
       box.dataset.zoneType = entry.type; if (entry.id) box.dataset.questionId = entry.id;
+      if (entry.zoneId) box.dataset.zoneId = entry.zoneId;
       box.setAttribute('aria-label', entry.title); positionBox(box, entry.region); box.append(node('span', '', entry.title)); $('otherRegions').append(box);
     }
     drawActive(activeRegion());
@@ -430,8 +460,18 @@
   function commitRegion(region, drawing = false) {
     if (drawing && tool === 'question' && region) {
       const q = freshQuestion(current.questions.length + 1); q.region = region; current.questions.push(q); selection = { type: 'question', id: q.id };
+    } else if (drawing && tool === 'add-region' && region && question()) {
+      const q = question();
+      if (!questionRegions(q).length) { q.region = region; selection.zoneId = q.id; }
+      else { const id = uid(); (q.additionalRegions ||= []).push({ ...region, id }); selection.zoneId = id; }
     } else if ((drawing && tool === 'name') || selection?.type === 'name') { current.nameRegion = region; selection = { type: 'name' }; }
-    else if (question()) question().region = region;
+    else if (question()) {
+      const q = question(), zone = activeZone();
+      if (!zone || zone.id === q.id) q.region = region;
+      else if (region) q.additionalRegions = q.additionalRegions.map(r => r.id === zone.id ? { ...region, id: r.id } : r);
+      else q.additionalRegions = q.additionalRegions.filter(r => r.id !== zone.id);
+      if (!region) selection.zoneId = questionRegions(q)[0]?.id;
+    }
     tool = 'select'; renderConfiguration(); change(); sync();
   }
   function point(event) { const r = $('selectionLayer').getBoundingClientRect(); return { x: clamp((event.clientX - r.left) / r.width, 0, 1), y: clamp((event.clientY - r.top) / r.height, 0, 1) }; }
@@ -439,7 +479,7 @@
     if (!pdf || locked || generating || event.button !== 0 || drag) return;
     event.preventDefault();
     const ghost = event.target.closest('[data-zone-type]');
-    if (tool === 'select' && ghost) { selection = { type: ghost.dataset.zoneType, id: ghost.dataset.questionId }; renderConfiguration(); }
+    if (tool === 'select' && ghost) { selection = { type: ghost.dataset.zoneType, id: ghost.dataset.questionId, zoneId: ghost.dataset.zoneId }; renderConfiguration(); }
     const region = activeRegion();
     const inside = event.target.closest('#selectionBox') || ghost;
     const mode = tool !== 'select' ? 'draw' : event.target.dataset.handle || (inside && region?.page === current.page ? 'move' : null);
@@ -470,7 +510,7 @@
   }
   $('selectionLayer').addEventListener('pointerup', event => finishDrag(event));
   $('selectionLayer').addEventListener('pointercancel', event => finishDrag(event, true));
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && drag) finishDrag({ pointerId: drag.pointerId }, true); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') { if (drag) finishDrag({ pointerId: drag.pointerId }, true); if (tool === 'add-region') { tool = 'select'; renderOverlays(); sync(); } } });
   $('selectionBox').addEventListener('keydown', event => {
     const region = activeRegion(); if (!region || locked || generating) return;
     if (['Delete', 'Backspace'].includes(event.key)) { event.preventDefault(); commitRegion(null); return; }
@@ -498,7 +538,7 @@
       const oldPdf = pdf; pdf = prepared.pdf; documentData = data; dirtyDocuments.set(current.id, data);
       if (oldPdf) void oldPdf.destroy();
       current.template = { name: data.name, pageCount: pdf.numPages }; current.page = 1; current.fit = true;
-      current.nameRegion = null; current.questions.forEach(q => { q.region = null; }); selection = null; tool = 'name';
+      current.nameRegion = null; current.questions.forEach(q => { q.region = null; q.additionalRegions = []; }); selection = null; tool = 'name';
       applyRendered(prepared.rendered); $('emptyDocument').hidden = true; $('paper').hidden = false;
       $('documentName').textContent = data.name; $('importButton').textContent = 'Remplacer le PDF';
       paperSize(); renderConfiguration(); change(); await flush();
@@ -508,7 +548,7 @@
   function openSettings() { $('apiKey').value = key; $('analysisModel').value = models.analysis; $('gradingReasoningEffort').value = gradingReasoningEffort; $('gradingConcurrency').value = gradingConcurrency; $('settingsDialog').showModal(); }
   async function generate(kind) {
     const q = question(); if (!q || locked || generating) return;
-    if (kind === 'expected' && (!pdf || !q.region)) return;
+    if (kind === 'expected' && (!pdf || !questionRegions(q).length)) return;
     if (!key.trim()) { openSettings(); return; }
     clearProposal(); generating = true; controller = new AbortController(); sync();
     let expired = false;
@@ -517,8 +557,13 @@
     try {
       let image;
       if (kind === 'expected') {
-        const source = q.region.page === current.page ? $('pdfCanvas') : (await renderIntoCanvas(pdf, q.region.page)).canvas;
-        image = cropRegion(source, q.region).toDataURL('image/png');
+        const crops = [];
+        for (const { region } of questionRegions(q)) {
+          controller.signal.throwIfAborted();
+          const source = region.page === current.page ? $('pdfCanvas') : (await renderIntoCanvas(pdf, region.page)).canvas;
+          crops.push({ canvas: cropRegion(source, region), page: region.page });
+        }
+        image = BatchPDF.combineCrops(crops).toDataURL('image/png');
       }
       controller.signal.throwIfAborted();
       const result = await ExamAI.propose({ kind, question: structuredClone(q), image, key: key.trim(), model: models.analysis, signal: controller.signal });
@@ -545,7 +590,7 @@
   function download(blob, name) { const url = URL.createObjectURL(blob), a = node('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000); }
   async function flushAll() { await batches.flush(); await identities.flush(); await grading.flush(); await flush(); }
   async function exportAnnotatedPDF(multiple = false) {
-    if (!current || locked || generating || batchBusy || identityBusy || gradingBusy) return;
+    if (!current || locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy) return;
     locked = true; pdfExportBusy = true; results.exportingPDF = true; results.pdfCancelled = false; pdfExportController = new AbortController(); sync();
     const format = multiple ? 'ZIP' : 'PDF';
     $('cancelPDFExport').textContent = `Annuler l’export ${format}`;
@@ -564,7 +609,7 @@
   }
   async function exportExam(batchId, examId = current?.id) {
     const exam = exams.find(exam => exam.id === examId);
-    if (!exam || locked || generating || batchBusy || identityBusy || gradingBusy) return;
+    if (!exam || locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy) return;
     locked = true; sync();
     try {
       await batches.flush(); await identities.flush(); await grading.flush(); await flush();
@@ -600,16 +645,25 @@
     exam.roster = IdentityCore.validateRoster(value.roster);
     exam.rosterSource = text(value.rosterSource, 250); exam.rosterImportedAt = text(value.rosterImportedAt, 100);
     exam.nameRegion = validateRegion(value.nameRegion, pages);
+    const zoneIds = new Set(['name', ...value.questions.map(q => q.id)]);
     exam.questions = value.questions.map((source, index) => {
       if (!Array.isArray(source.criteria) || source.criteria.length > 100) throw new Error('Barème invalide.');
       const q = freshQuestion(index + 1);
       q.title = text(source.title, 140); q.statement = text(source.statement, 20000); q.expectedAnswer = text(source.expectedAnswer, 30000); q.region = validateRegion(source.region, pages);
+      if (source.additionalRegions != null) {
+        if (!Array.isArray(source.additionalRegions) || source.additionalRegions.length > (q.region ? 99 : 100)) throw new Error('Liste de zones de réponse invalide.');
+        q.additionalRegions = source.additionalRegions.map(r => {
+          if (!r || typeof r.id !== 'string' || !r.id || r.id.length > 200 || zoneIds.has(r.id)) throw new Error('Identifiant de zone de réponse invalide.');
+          zoneIds.add(r.id); return { ...validateRegion(r, pages), id: uid() };
+        });
+      }
       if (source.maxPoints !== null && (!Number.isFinite(source.maxPoints) || source.maxPoints < 0 || source.maxPoints > 10000)) throw new Error('Nombre de points invalide.');
       q.maxPoints = source.maxPoints;
       q.criteria = source.criteria.map(c => {
         if (c.points !== null && (!Number.isFinite(c.points) || c.points < 0 || c.points > 10000)) throw new Error('Points de critère invalides.');
         return { id: uid(), description: text(c.description, 6000), points: c.points };
       });
+      if (source.confusionReport != null) q.confusionReport = ConfusionCore.restore(source.confusionReport);
       return q;
     });
     return exam;
@@ -632,6 +686,7 @@
       if (backup.version === 3) {
         if (!Array.isArray(backup.batches) || backup.batches.length > 1000) throw new Error('Liste de lots invalide.');
         const questionMap = Object.fromEntries(backup.exam.questions.map((q, i) => [q.id, candidate.questions[i].id]));
+        backup.exam.questions.forEach((q, i) => (q.additionalRegions || []).forEach((r, j) => { questionMap[r.id] = candidate.questions[i].additionalRegions[j].id; }));
         const studentMap = Object.fromEntries((backup.exam.roster || []).map((p, i) => [p.id, candidate.roster[i].id]));
         for (const bundle of backup.batches) {
           const source = decodeDocument(bundle.document); let sourcePdf;
@@ -667,7 +722,7 @@
   });
   for (const id of ['firstExamButton', 'createExamCard']) $(id).addEventListener('click', () => { $('newExamTitle').value = ''; $('createDialog').showModal(); });
   $('renameForm').addEventListener('submit', async event => {
-    event.preventDefault(); if (locked || generating || batchBusy || identityBusy || gradingBusy) return;
+    event.preventDefault(); if (locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy) return;
     const exam = exams.find(item => item.id === renameExamId), title = $('renameExamTitle').value.trim();
     if (!exam || !title) { $('renameExamTitle').focus(); return; }
     locked = true; sync(); let saved = true;
@@ -698,6 +753,7 @@
   $('questionForm').addEventListener('submit', event => event.preventDefault());
   $('addCriterion').addEventListener('click', () => { const q = question(); if (!q || q.criteria.length >= 100) return; q.criteria.push({ id: uid(), description: '', points: 0 }); clearProposal(); renderCriteria(); change(); sync(); });
   $('addQuestion').addEventListener('click', () => setTool('question'));
+  $('addResponseZone').addEventListener('click', () => { if (question()) setTool(tool === 'add-region' ? 'select' : 'add-region'); });
   $('previousPage').addEventListener('click', () => { void changePage(current.page - 1); }); $('nextPage').addEventListener('click', () => { void changePage(current.page + 1); });
   for (const [id, delta] of [['zoomIn', 0.15], ['zoomOut', -0.15]]) $(id).addEventListener('click', () => {
     current.zoom = clamp(Math.round(($('paper').getBoundingClientRect().width / naturalWidth + delta) * 100) / 100, 0.25, 2.5); current.fit = false; paperSize(); change();
@@ -720,7 +776,7 @@
   $('importBackupButton').addEventListener('click', () => $('backupInput').click());
   $('backupInput').addEventListener('change', event => { const file = event.target.files[0]; event.target.value = ''; void importBackup(file); });
   $('deleteQuestion').addEventListener('click', async () => {
-    const q = question(); if (!q || !await confirmAction('Supprimer cette question ?', 'Sa zone, son énoncé et son barème seront supprimés.', 'Supprimer la question')) return;
+    const q = question(); if (!q || !await confirmAction('Supprimer cette question ?', 'Ses zones, son énoncé et son barème seront supprimés.', 'Supprimer la question')) return;
     current.questions = current.questions.filter(item => item.id !== q.id); selection = null; renderConfiguration(); change(); sync();
   });
   async function applyTab(tab) {
@@ -736,7 +792,7 @@
     if (tab === 'copies') await batches.show(current); else if (tab === 'identities') await identities.show(current); else if (tab === 'grading') await grading.show(current); else if (tab === 'results') await results.show(current); else if (tab === 'statistics') await statistics.show(current); else paperSize();
   }
   async function showIdentityCopy(batchId, copyId, page, zoneId = 'name') {
-    if (locked || generating || batchBusy || identityBusy || gradingBusy || !current) return;
+    if (locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy || !current) return;
     locked = true; sync();
     try {
       current.activeTab = 'copies'; await applyTab('copies'); await batches.openBatch(batchId);
@@ -750,7 +806,7 @@
     finally { locked = false; sync(); }
   }
   async function showResultTarget(tab, batchId, copyId, questionId) {
-    if (locked || generating || batchBusy || identityBusy || gradingBusy || !current) return;
+    if (locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy || !current) return;
     locked = true; sync();
     try {
       if (questionId) current.gradeQuestionId = questionId;
@@ -765,7 +821,7 @@
     finally { locked = false; sync(); }
   }
   for (const button of document.querySelectorAll('[data-exam-step]')) button.addEventListener('click', async () => {
-    if (locked || generating || batchBusy || identityBusy || gradingBusy || !current) return;
+    if (locked || generating || batchBusy || identityBusy || gradingBusy || reportBusy || !current) return;
     locked = true; sync();
     try { await batches.flush(); await identities.flush(); await grading.flush(); current.activeTab = button.dataset.examStep; change(); await applyTab(current.activeTab); await flush(); }
     catch (error) { notice(error.message, true); }
@@ -773,7 +829,7 @@
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && initialized) void (async () => { await batches.flush(); await identities.flush(); await grading.flush(); await flush(); })(); });
   window.addEventListener('beforeunload', event => {
-    if (initialized && (generating || batchBusy || identityBusy || gradingBusy || pdfExportBusy || store.hasUnsaved() || dirtyDocuments.size || lastSavedRevision < revision || batches.hasPending || identities.hasPending || grading.hasPending)) { event.preventDefault(); event.returnValue = ''; }
+    if (initialized && (generating || batchBusy || identityBusy || gradingBusy || reportBusy || pdfExportBusy || store.hasUnsaved() || dirtyDocuments.size || lastSavedRevision < revision || batches.hasPending || identities.hasPending || grading.hasPending)) { event.preventDefault(); event.returnValue = ''; }
   });
   async function initialize() {
     sync();

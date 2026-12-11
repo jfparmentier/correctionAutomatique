@@ -39,7 +39,36 @@
     canvas.height = Math.max(1, Math.min(source.height, Math.ceil((region.y + region.h) * source.height)) - y);
     canvas.getContext('2d').drawImage(source, x, y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height); return canvas;
   }
-  window.BatchPDF = { open: openPDF, renderPage, hash, cropCanvas };
+  function combineCrops(crops, layout = 'vertical') {
+    if (crops.length === 1) return crops[0].canvas;
+    const horizontal = layout === 'horizontal', gap = 16;
+    const width = horizontal ? crops.reduce((sum, c) => sum + c.canvas.width, 0) + gap * (crops.length - 1) : Math.max(...crops.map(c => c.canvas.width));
+    const height = horizontal ? Math.max(...crops.map(c => c.canvas.height)) + 40 : crops.reduce((sum, c) => sum + c.canvas.height + 40, 0);
+    const scale = Math.min(1, 30000 / height, 16000 / width);
+    const canvas = document.createElement('canvas'); canvas.width = Math.ceil(width * scale); canvas.height = Math.ceil(height * scale);
+    const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.scale(scale, scale);
+    let x = 0, y = 0;
+    crops.forEach(({ canvas: crop, page }, i) => {
+      ctx.fillStyle = '#334155'; ctx.font = '20px sans-serif'; ctx.fillText(`Zone ${i + 1} · page ${page}`, x + 8, y + 27);
+      ctx.drawImage(crop, x, y + 40);
+      if (horizontal) x += crop.width + gap; else y += crop.height + 40;
+    });
+    return canvas;
+  }
+  async function answerCanvas(pdf, regions, signal, layout = 'vertical') {
+    const crops = []; let source, previous;
+    for (const r of regions) {
+      signal?.throwIfAborted();
+      if (previous !== r.sourcePage) source = await renderPage(pdf, r.sourcePage, r.adjustment);
+      previous = r.sourcePage;
+      const canvas = cropCanvas(source, r.region);
+      if (!canvas) throw new Error('Une zone de réponse dépasse de la page. Ajustez-la dans Copies.');
+      crops.push({ canvas, page: r.templatePage });
+    }
+    signal?.throwIfAborted();
+    return combineCrops(crops, layout);
+  }
+  window.BatchPDF = { open: openPDF, renderPage, hash, cropCanvas, combineCrops, answerCanvas };
   window.BatchWorkspace = class {
     constructor(hooks) {
       this.hooks = hooks; this.exam = null; this.list = []; this.batch = null; this.pdf = null; this.busy = false;

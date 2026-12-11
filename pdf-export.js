@@ -20,7 +20,10 @@
     add(row.identity ? [row.identity.firstName, row.identity.lastName].filter(Boolean).join(' ') : row.identityState === 'À revoir' ? 'Identité à revoir' : 'Identité à attribuer', 'student');
     add(row.total == null ? `Note incomplète / ${fmt(row.maximum)}` : `Note : ${fmt(row.total)} / ${fmt(row.maximum)}`, 'total');
     if (!IdentityCore.readyBatch(batch, exam)) add('Lot à vérifier : les notes ci-dessous restent consultables, la note est incomplète.', 'warning');
-    const questions = exam.questions.map((q, index) => ({ q, index })).filter(({ q }) => q.region && row.copy.pages[q.region.page - 1] ? q.region.page === templatePage : templatePage === 1);
+    const questions = exam.questions.map((q, index) => ({ q, index })).filter(({ q }) => {
+      const pages = BatchCore.questionRegions(q).map(r => r.region.page).filter(page => row.copy.pages[page - 1]);
+      return pages.length ? pages.includes(templatePage) : templatePage === 1;
+    });
     if (!questions.length) add('Aucune question à annoter sur cette page.', 'body');
     for (const { q, index } of questions) {
       const grade = row.grades[index], ctx = GradingCore.context(exam, batch, row.copy, q, keys.get(q.id));

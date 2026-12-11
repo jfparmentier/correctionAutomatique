@@ -27,6 +27,10 @@
   <script defer src="pdf-export.js"></script>
   <script defer src="copies-export.js"></script>
   <script defer src="results.js"></script>
+  <script defer src="confusion-core.js"></script>
+  <script defer src="confusion-api.js"></script>
+  <script defer src="confusion-pdf.js"></script>
+  <script defer src="confusion-reports.js"></script>
   <script defer src="statistics.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -71,6 +75,7 @@
               <div id="nameConfiguration" hidden><div class="panel-heading"><h2>Prénom Nom</h2></div></div>
               <form id="questionForm" hidden>
                 <div class="panel-heading"><h2 id="questionHeading">Question</h2><button id="deleteQuestion" class="text-button danger-text" type="button">Supprimer</button></div>
+                <div class="field-heading"><h3>Zones de réponse</h3></div><div id="responseZoneList" class="response-zone-list"></div><button id="addResponseZone" class="text-button" type="button" aria-pressed="false">Ajouter une zone de réponse</button>
                 <label class="field-label" for="questionTitle">Intitulé</label><input id="questionTitle" class="full-input" maxlength="140">
                 <label class="field-label" for="statement">Énoncé</label><textarea id="statement" rows="4" maxlength="20000" placeholder="Renseignez l’énoncé complet de la question."></textarea>
                 <div class="field-heading"><label class="field-label" for="expectedAnswer">Réponse attendue</label><button id="generateExpected" class="text-button ai-button" type="button">Proposer avec GPT</button></div><textarea id="expectedAnswer" rows="4" maxlength="30000" placeholder="Décrivez les éléments attendus et les réponses acceptées."></textarea>
@@ -78,7 +83,7 @@
                 <div class="field-heading rubric-heading"><h3>Barème par critères</h3><button id="generateRubric" class="text-button ai-button" type="button">Proposer avec GPT</button></div><p class="field-help">Chaque critère est noté en tout ou rien : tous ses points s’il est parfaitement validé, sinon zéro. La note est la somme des critères validés.</p><div id="rubricRows"></div><button id="addCriterion" class="text-button add-criterion" type="button">Ajouter un critère</button><p id="rubricTotal" class="rubric-total" role="status"></p>
                 <div id="questionValidation" class="question-validation" role="status"></div>
                 <p id="aiStatus" class="api-status" role="status"></p><button id="cancelGeneration" class="button secondary" type="button" hidden>Annuler la génération</button><div id="proposalBox" class="proposal-box" hidden><h3 id="proposalHeading"></h3><p class="field-help">Relisez cette proposition avant de l’utiliser.</p><div id="proposalContent"></div><div class="proposal-actions"><button id="applyProposal" class="button primary" type="button">Utiliser cette proposition</button><button id="discardProposal" class="text-button" type="button">Ignorer</button></div></div>
-                <p class="field-help ai-privacy">Pour la réponse attendue, GPT reçoit l’énoncé, les points et l’image de la zone de cette question. La réponse générée est insérée directement et reste modifiable. Pour le barème, seuls l’énoncé, la réponse attendue et les points sont envoyés.</p>
+                <p class="field-help ai-privacy">Pour la réponse attendue, GPT reçoit l’énoncé, les points et les images des zones de cette question. La réponse générée est insérée directement et reste modifiable. Pour le barème, seuls l’énoncé, la réponse attendue et les points sont envoyés.</p>
               </form>
               <details id="regionDetails" class="region-details" hidden open><summary>Vérifier la zone sélectionnée</summary><div id="cropPreview" class="crop-preview"><img id="cropImage" alt="Zone sélectionnée de la feuille réponse"></div></details>
             </section>
@@ -114,9 +119,9 @@
       <option value="max">Maximal (max)</option>
     </select>
     <p id="gradingReasoningHelp" class="field-help">Choisissez un niveau pris en charge par le modèle. Un niveau plus élevé peut augmenter la durée et le coût des corrections.</p>
-    <label class="field-label" for="gradingConcurrency">Corrections simultanées</label>
+    <label class="field-label" for="gradingConcurrency">Corrections et analyses simultanées</label>
     <input id="gradingConcurrency" class="full-input" type="number" min="1" max="10" step="1" value="5" required aria-describedby="gradingConcurrencyHelp">
-    <p id="gradingConcurrencyHelp" class="field-help">De 1 à 10 réponses en parallèle (5 par défaut). Diminuez ce nombre si la limite de débit API est atteinte.</p>
+    <p id="gradingConcurrencyHelp" class="field-help">De 1 à 10 réponses en parallèle (5 par défaut), pour la correction et les analyses des rapports de confusion. Diminuez ce nombre si la limite de débit API est atteinte.</p>
     <div class="dialog-actions"><button class="button secondary" type="button" data-close="settingsDialog">Annuler</button><button class="button primary" type="submit">Enregistrer les réglages</button></div>
   </form></dialog>
   <dialog id="confirmDialog"><h2 id="confirmTitle">Confirmer</h2><p id="confirmMessage"></p><div class="dialog-actions"><button id="confirmCancel" class="button secondary" type="button">Annuler</button><button id="confirmAccept" class="button primary" type="button">Confirmer</button></div></dialog>
