@@ -4,6 +4,7 @@
   const config = window.COPIES_CONFIG || {};
   const store = window.ExamStore;
   const MAX_BYTES = 80 * 1024 * 1024;
+  const DRAG_THRESHOLD = 4;
   const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
   const uid = () => crypto.randomUUID();
   const number = value => Number.isFinite(value) ? String(Math.round(value * 10000) / 10000) : '—';
@@ -59,8 +60,19 @@
   });
 
   const freshExam = title => ({ version: 2, id: uid(), title, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), template: null, nameRegion: null, questions: [], roster: [], page: 1, fit: true, zoom: 1 });
-  const freshQuestion = index => ({ id: uid(), title: `Question ${index}`, region: null, statement: '', expectedAnswer: '', maxPoints: 1, criteria: [{ id: uid(), description: '', points: 1 }] });
-  const question = () => selection?.type === 'question' ? current?.questions.find(q => q.id === selection.id) : null;
+  const freshQuestion = index => ({ id: uid(), title: `Question ${index}`, region: null, statement: '', expectedAnswer: '', maxPoints: 1, criteria: [{ id: uid(), description: '', points: 1 }], configurationConfirmed: false });
+  const storedQuestion = () => selection?.type === 'question' ? current?.questions.find(q => q.id === selection.id) : null;
+  const displayedQuestion = q => q?.configurationDraft || q;
+  const question = () => displayedQuestion(storedQuestion());
+  const questionConfirmed = q => q.configurationConfirmed !== false && !q.configurationDraft;
+  const questionConfiguration = q => ({ title: q.title, region: structuredClone(q.region), ...(q.additionalRegions ? { additionalRegions: structuredClone(q.additionalRegions) } : {}), statement: q.statement, expectedAnswer: q.expectedAnswer, maxPoints: q.maxPoints, criteria: structuredClone(q.criteria) });
+  function editQuestion() {
+    const q = storedQuestion();
+    if (!q) return null;
+    // Workspaces use the confirmed fields; only the configuration editor sees this draft.
+    q.configurationDraft ||= { id: q.id, ...questionConfiguration(q) };
+    return q.configurationDraft;
+  }
   const questionRegions = q => BatchCore.questionRegions(q);
   const activeZone = () => questionRegions(question()).find(r => r.id === selection?.zoneId) || questionRegions(question())[0];
   const activeRegion = () => selection?.type === 'name' ? current?.nameRegion : activeZone()?.region;
@@ -75,7 +87,7 @@
     if (!q.criteria.length || q.criteria.some(c => !c.description.trim() || !Number.isFinite(c.points) || c.points < 0) || Math.abs(rubricSum(q) - q.maxPoints) > 0.000001) result.push('barème');
     return result;
   }
-  const ready = exam => !!(exam.template && exam.nameRegion && exam.questions.length && exam.questions.every(q => issues(q).length === 0));
+  const ready = exam => !!(exam.template && exam.nameRegion && exam.questions.length && exam.questions.every(q => questionConfirmed(q) && issues(q).length === 0));
   function notice(message = '', error = false) { $('notice').textContent = message; $('notice').classList.toggle('error', error); $('notice').hidden = !message; }
   function saveStatus(text, state = 'saved') {
     if (state === 'saved' && store.persistent) {
@@ -130,6 +142,8 @@
     $('selectionLayer').classList.toggle('busy', disabled);
     $('pageLabel').textContent = hasDocument ? `Page ${current.page} / ${pdf.numPages}` : 'Page — / —';
     const q = question();
+    $('cancelQuestionChanges').disabled = disabled || !storedQuestion()?.configurationDraft;
+    $('confirmQuestionChanges').disabled = disabled || !q || issues(q).length > 0 || questionConfirmed(storedQuestion());
     $('generateExpected').disabled = disabled || !q?.statement.trim() || !hasDocument || !questionRegions(q).length;
     $('addResponseZone').disabled = disabled || !hasDocument || !q || questionRegions(q).length >= 100;
     $('addResponseZone').setAttribute('aria-pressed', tool === 'add-region');
@@ -218,12 +232,20 @@
       candidate.template = structuredClone(source.template);
       candidate.nameRegion = structuredClone(source.nameRegion);
       // Copy configuration explicitly: student data and workflow state stay behind.
-      candidate.questions = source.questions.map(q => ({
-        id: uid(), title: q.title, region: structuredClone(q.region), statement: q.statement,
-        ...(q.additionalRegions ? { additionalRegions: q.additionalRegions.map(r => ({ ...r, id: uid() })) } : {}),
-        expectedAnswer: q.expectedAnswer, maxPoints: q.maxPoints,
-        criteria: q.criteria.map(c => ({ id: uid(), description: c.description, points: c.points }))
-      }));
+      candidate.questions = source.questions.map(q => {
+        const copy = {
+          id: uid(), title: q.title, region: structuredClone(q.region), statement: q.statement,
+          ...(q.additionalRegions ? { additionalRegions: q.additionalRegions.map(r => ({ ...r, id: uid() })) } : {}),
+          expectedAnswer: q.expectedAnswer, maxPoints: q.maxPoints,
+          criteria: q.criteria.map(c => ({ id: uid(), description: c.description, points: c.points }))
+        };
+        if (q.configurationConfirmed === false) copy.configurationConfirmed = false;
+        if (q.configurationDraft) {
+          const zones = new Map((q.additionalRegions || []).map((r, i) => [r.id, copy.additionalRegions[i].id]));
+          copy.configurationDraft = { id: copy.id, ...questionConfiguration(q.configurationDraft), ...(q.configurationDraft.additionalRegions ? { additionalRegions: q.configurationDraft.additionalRegions.map(r => ({ ...r, id: zones.get(r.id) || uid() })) } : {}), criteria: q.configurationDraft.criteria.map(c => ({ ...c, id: uid() })) };
+        }
+        return copy;
+      });
       Object.assign(candidate, { batchCount: 0, copyCount: 0 });
       await store.importExam(candidate, data, []); exams.push(candidate); duplicate = candidate;
       if (!store.persistent && data) dirtyDocuments.set(candidate.id, data);
@@ -249,19 +271,22 @@
   }
   function renderStats() {
     if (!current) return;
-    const totalPoints = current.questions.reduce((sum, q) => sum + (q.maxPoints || 0), 0);
+    const totalPoints = current.questions.reduce((sum, q) => sum + (displayedQuestion(q).maxPoints || 0), 0);
     $('questionCount').textContent = `${current.questions.length} question${current.questions.length > 1 ? 's' : ''} - ${number(totalPoints)} point${totalPoints > 1 ? 's' : ''}`;
     const complete = ready(current);
     const missing = [];
     if (!current.template) missing.push('importer une feuille réponse');
     if (!current.nameRegion) missing.push('définir la zone Prénom Nom');
     if (!current.questions.length) missing.push('ajouter une question');
-    const incomplete = current.questions.filter(q => issues(q).length).length;
+    const incomplete = current.questions.filter(q => issues(displayedQuestion(q)).length).length;
     if (incomplete) missing.push(`compléter ${incomplete} question${incomplete > 1 ? 's' : ''}`);
+    const unconfirmed = current.questions.filter(q => !questionConfirmed(q) && !issues(displayedQuestion(q)).length).length;
+    if (unconfirmed) missing.push(`confirmer ${unconfirmed} question${unconfirmed > 1 ? 's' : ''}`);
     $('completionHint').textContent = complete ? 'La configuration est complète. Importez vos lots dans l’onglet Copies.' : `À faire : ${missing.join(' · ')}.`;
     renderZones(); updateQuestionValidation();
   }
-  function zoneItem(type, q, index) {
+  function zoneItem(type, saved, index) {
+    const q = displayedQuestion(saved);
     const region = type === 'name' ? current.nameRegion : questionRegions(q)[0]?.region;
     const active = selection?.type === type && (type === 'name' || selection.id === q.id);
     const item = node('button', `zone-item${type === 'name' ? ' identity-item' : ''}${active ? ' active' : ''}`); item.type = 'button';
@@ -270,8 +295,8 @@
     const regions = q ? questionRegions(q) : [], pages = [...new Set(regions.map(r => r.region.page))];
     const location = regions.length > 1 ? `${regions.length} zones · page${pages.length > 1 ? 's' : ''} ${pages.join(', ')}` : region ? `Page ${region.page}` : 'Zone à définir';
     const label = node('span', 'zone-item-content'); label.append(node('strong', '', type === 'name' ? 'Prénom Nom' : q.title || `Question ${index + 1}`), node('small', '', `${location}${q ? ` · ${number(q.maxPoints)} pt` : ''}`));
-    const complete = type === 'name' ? !!region : issues(q).length === 0;
-    item.append(label, node('span', `zone-status${complete ? ' complete' : ''}`, complete ? '✓' : 'À faire'));
+    const complete = type === 'name' ? !!region : issues(q).length === 0 && questionConfirmed(saved);
+    item.append(label, node('span', `zone-status${complete ? ' complete' : ''}`, complete ? '✓' : q && !issues(q).length ? 'À confirmer' : 'À faire'));
     item.addEventListener('click', () => { void selectZone(type, q?.id); });
     return item;
   }
@@ -287,12 +312,12 @@
     $('nameConfiguration').hidden = selection?.type !== 'name';
     $('questionForm').hidden = !q;
     if (q) {
-      $('questionHeading').textContent = `Question ${current.questions.indexOf(q) + 1}`;
+      $('questionHeading').textContent = `Question ${current.questions.findIndex(item => item.id === q.id) + 1}`;
       $('questionTitle').value = q.title; $('statement').value = q.statement;
       $('expectedAnswer').value = q.expectedAnswer; $('maxPoints').value = q.maxPoints ?? '';
       renderResponseZones(); renderCriteria(); updateQuestionValidation();
     }
-    renderOverlays(); updateCrop(); renderZones(); sync();
+    renderOverlays(); renderZones(); sync();
   }
   function renderResponseZones() {
     const q = question(); $('responseZoneList').replaceChildren();
@@ -317,9 +342,9 @@
       const description = node('textarea'); description.value = criterion.description; description.rows = 2; description.maxLength = 6000; description.placeholder = 'Élément attendu pour obtenir ces points'; description.setAttribute('aria-label', `Critère ${index + 1}`);
       const points = node('input'); points.type = 'number'; points.min = '0'; points.max = '10000'; points.step = 'any'; points.value = criterion.points ?? ''; points.setAttribute('aria-label', `Points du critère ${index + 1}`);
       const remove = node('button', 'remove-criterion', '×'); remove.type = 'button'; remove.setAttribute('aria-label', `Supprimer le critère ${index + 1}`);
-      description.addEventListener('input', () => { criterion.description = description.value; clearProposal(); change(); sync(); });
-      points.addEventListener('input', () => { criterion.points = Number.isFinite(points.valueAsNumber) && points.valueAsNumber >= 0 && points.valueAsNumber <= 10000 ? points.valueAsNumber : null; clearProposal(); change(); sync(); });
-      remove.addEventListener('click', () => { q.criteria.splice(index, 1); clearProposal(); renderCriteria(); change(); sync(); });
+      description.addEventListener('input', () => { editQuestion().criteria.find(c => c.id === criterion.id).description = description.value; clearProposal(); change(); sync(); });
+      points.addEventListener('input', () => { editQuestion().criteria.find(c => c.id === criterion.id).points = Number.isFinite(points.valueAsNumber) && points.valueAsNumber >= 0 && points.valueAsNumber <= 10000 ? points.valueAsNumber : null; clearProposal(); change(); sync(); });
+      remove.addEventListener('click', () => { editQuestion().criteria.splice(index, 1); clearProposal(); renderCriteria(); change(); sync(); });
       row.append(description, points, remove); $('rubricRows').append(row);
     });
   }
@@ -328,8 +353,9 @@
     const sum = rubricSum(q), valid = Number.isFinite(q.maxPoints) && q.maxPoints > 0 && Math.abs(sum - q.maxPoints) <= 0.000001 && q.criteria.length > 0 && q.criteria.every(c => Number.isFinite(c.points) && c.points >= 0);
     $('rubricTotal').textContent = `${number(sum)} / ${number(q.maxPoints)} points répartis`;
     $('rubricTotal').classList.toggle('valid', valid);
-    const missing = issues(q); $('questionValidation').textContent = missing.length ? `À compléter : ${missing.join(', ')}.` : 'Question entièrement configurée.';
-    $('questionValidation').classList.toggle('valid', !missing.length);
+    const missing = issues(q), confirmed = questionConfirmed(storedQuestion());
+    $('questionValidation').textContent = missing.length ? `À compléter : ${missing.join(', ')}.` : confirmed ? 'Question confirmée.' : 'Modifications à confirmer. La configuration reste à valider.';
+    $('questionValidation').classList.toggle('valid', !missing.length && confirmed);
   }
   async function prepareDocument(data, pageNumber = 1) {
     if (!(data?.bytes instanceof Uint8Array) || data.bytes.length > MAX_BYTES || !new TextDecoder('latin1').decode(data.bytes.subarray(0, 1024)).includes('%PDF-')) throw new Error('Ce fichier ne contient pas un PDF valide (80 Mo maximum).');
@@ -401,13 +427,13 @@
     locked = true; sync(); $('renderProgress').hidden = false;
     try {
       const rendered = await renderIntoCanvas(pdf, page); current.page = page; applyRendered(rendered);
-      paperSize(); renderOverlays(); updateCrop(); change(); $('viewerViewport').scrollTop = 0; $('viewerViewport').scrollLeft = 0;
+      paperSize(); renderOverlays(); change(); $('viewerViewport').scrollTop = 0; $('viewerViewport').scrollLeft = 0;
     } catch (error) { notice(`Page illisible : ${error.message}`, true); }
     finally { locked = false; $('renderProgress').hidden = true; sync(); }
   }
   async function selectZone(type, id, zoneId) {
     if (locked || generating || !current) return;
-    const q = type === 'question' ? current.questions.find(q => q.id === id) : null;
+    const q = type === 'question' ? displayedQuestion(current.questions.find(q => q.id === id)) : null;
     const zone = questionRegions(q).find(r => r.id === zoneId) || questionRegions(q)[0];
     const region = type === 'name' ? current.nameRegion : zone?.region;
     if (region && pdf && region.page !== current.page) await changePage(region.page);
@@ -432,7 +458,10 @@
   function renderOverlays() {
     $('otherRegions').replaceChildren();
     if (!current || !pdf) { $('selectionBox').hidden = true; return; }
-    const regions = [{ type: 'name', region: current.nameRegion, title: 'Prénom Nom' }, ...current.questions.flatMap((q, index) => questionRegions(q).map((r, i) => ({ type: 'question', id: q.id, zoneId: r.id, region: r.region, title: `Q${index + 1}${questionRegions(q).length > 1 ? ` · zone ${i + 1}` : ''}` })))];
+    const regions = [{ type: 'name', region: current.nameRegion, title: 'Prénom Nom' }, ...current.questions.flatMap((saved, index) => {
+      const q = displayedQuestion(saved);
+      return questionRegions(q).map((r, i) => ({ type: 'question', id: q.id, zoneId: r.id, region: r.region, title: `Q${index + 1}${questionRegions(q).length > 1 ? ` · zone ${i + 1}` : ''}` }));
+    })];
     for (const entry of regions) {
       if (!entry.region || entry.region.page !== current.page || (selection?.type === entry.type && (entry.type === 'name' || (selection.id === entry.id && activeZone()?.id === entry.zoneId)))) continue;
       const box = node('div', `region-ghost${entry.type === 'name' ? ' name-region' : ''}`);
@@ -450,23 +479,16 @@
     canvas.getContext('2d').drawImage(source, left, top, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
     return canvas;
   }
-  function updateCrop() {
-    const region = activeRegion(); const visible = !!pdf && region?.page === current?.page;
-    $('regionDetails').hidden = !visible;
-    if (!visible) { $('cropImage').removeAttribute('src'); return; }
-    const canvas = cropRegion($('pdfCanvas'), region);
-    $('cropImage').src = canvas.toDataURL('image/png');
-  }
   function commitRegion(region, drawing = false) {
     if (drawing && tool === 'question' && region) {
-      const q = freshQuestion(current.questions.length + 1); q.region = region; current.questions.push(q); selection = { type: 'question', id: q.id };
+      const q = freshQuestion(current.questions.length + 1); current.questions.push(q); selection = { type: 'question', id: q.id }; editQuestion().region = region;
     } else if (drawing && tool === 'add-region' && region && question()) {
-      const q = question();
+      const q = editQuestion();
       if (!questionRegions(q).length) { q.region = region; selection.zoneId = q.id; }
       else { const id = uid(); (q.additionalRegions ||= []).push({ ...region, id }); selection.zoneId = id; }
     } else if ((drawing && tool === 'name') || selection?.type === 'name') { current.nameRegion = region; selection = { type: 'name' }; }
     else if (question()) {
-      const q = question(), zone = activeZone();
+      const zone = activeZone(), q = editQuestion();
       if (!zone || zone.id === q.id) q.region = region;
       else if (region) q.additionalRegions = q.additionalRegions.map(r => r.id === zone.id ? { ...region, id: r.id } : r);
       else q.additionalRegions = q.additionalRegions.filter(r => r.id !== zone.id);
@@ -484,11 +506,16 @@
     const inside = event.target.closest('#selectionBox') || ghost;
     const mode = tool !== 'select' ? 'draw' : event.target.dataset.handle || (inside && region?.page === current.page ? 'move' : null);
     if (!mode) return;
-    drag = { start: point(event), original: region ? { ...region } : null, draft: null, mode, pointerId: event.pointerId };
+    drag = { start: point(event), startClient: { x: event.clientX, y: event.clientY }, started: mode === 'draw', original: region ? { ...region } : null, draft: null, mode, pointerId: event.pointerId };
     $('selectionLayer').setPointerCapture(event.pointerId);
   });
   $('selectionLayer').addEventListener('pointermove', event => {
     if (!drag || drag.pointerId !== event.pointerId) return;
+    // Measure from pointer-down in screen pixels, independently of the PDF zoom.
+    if (!drag.started) {
+      if (Math.hypot(event.clientX - drag.startClient.x, event.clientY - drag.startClient.y) < DRAG_THRESHOLD) return;
+      drag.started = true;
+    }
     const p = point(event), dx = p.x - drag.start.x, dy = p.y - drag.start.y, original = drag.original;
     if (drag.mode === 'draw') drag.draft = { page: current.page, x: Math.min(drag.start.x, p.x), y: Math.min(drag.start.y, p.y), w: Math.abs(dx), h: Math.abs(dy) };
     else if (drag.mode === 'move') drag.draft = { ...original, x: clamp(original.x + dx, 0, 1 - original.w), y: clamp(original.y + dy, 0, 1 - original.h) };
@@ -538,7 +565,7 @@
       const oldPdf = pdf; pdf = prepared.pdf; documentData = data; dirtyDocuments.set(current.id, data);
       if (oldPdf) void oldPdf.destroy();
       current.template = { name: data.name, pageCount: pdf.numPages }; current.page = 1; current.fit = true;
-      current.nameRegion = null; current.questions.forEach(q => { q.region = null; q.additionalRegions = []; }); selection = null; tool = 'name';
+      current.nameRegion = null; current.questions.forEach(q => { q.region = null; q.additionalRegions = []; q.configurationConfirmed = false; if (q.configurationDraft) { q.configurationDraft.region = null; q.configurationDraft.additionalRegions = []; } }); selection = null; tool = 'name';
       applyRendered(prepared.rendered); $('emptyDocument').hidden = true; $('paper').hidden = false;
       $('documentName').textContent = data.name; $('importButton').textContent = 'Remplacer le PDF';
       paperSize(); renderConfiguration(); change(); await flush();
@@ -569,8 +596,8 @@
       const result = await ExamAI.propose({ kind, question: structuredClone(q), image, key: key.trim(), model: models.analysis, signal: controller.signal });
       controller.signal.throwIfAborted();
       if (kind === 'expected') {
-        q.expectedAnswer = result.expectedAnswer;
-        $('expectedAnswer').value = q.expectedAnswer;
+        editQuestion().expectedAnswer = result.expectedAnswer;
+        $('expectedAnswer').value = result.expectedAnswer;
         change();
         $('aiStatus').textContent = 'Réponse attendue insérée. Vous pouvez la modifier directement.';
         $('expectedAnswer').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -639,6 +666,27 @@
     return { page, x, y, w, h };
   }
   const text = (value, limit) => typeof value === 'string' ? value.slice(0, limit) : '';
+  function validateQuestionConfiguration(source, id, pages, zoneIds, zoneMap) {
+    if (!source || !Array.isArray(source.criteria) || source.criteria.length > 100) throw new Error('Barème invalide.');
+    const q = { id, title: text(source.title, 140), statement: text(source.statement, 20000), expectedAnswer: text(source.expectedAnswer, 30000), region: validateRegion(source.region, pages) };
+    if (source.additionalRegions != null) {
+      if (!Array.isArray(source.additionalRegions) || source.additionalRegions.length > (q.region ? 99 : 100)) throw new Error('Liste de zones de réponse invalide.');
+      const seen = new Set();
+      q.additionalRegions = source.additionalRegions.map(r => {
+        if (!r || typeof r.id !== 'string' || !r.id || r.id.length > 200 || seen.has(r.id) || (zoneIds.has(r.id) && !zoneMap.has(r.id))) throw new Error('Identifiant de zone de réponse invalide.');
+        seen.add(r.id); zoneIds.add(r.id);
+        if (!zoneMap.has(r.id)) zoneMap.set(r.id, uid());
+        return { ...validateRegion(r, pages), id: zoneMap.get(r.id) };
+      });
+    }
+    if (source.maxPoints !== null && (!Number.isFinite(source.maxPoints) || source.maxPoints < 0 || source.maxPoints > 10000)) throw new Error('Nombre de points invalide.');
+    q.maxPoints = source.maxPoints;
+    q.criteria = source.criteria.map(c => {
+      if (!c || (c.points !== null && (!Number.isFinite(c.points) || c.points < 0 || c.points > 10000))) throw new Error('Points de critère invalides.');
+      return { id: uid(), description: text(c.description, 6000), points: c.points };
+    });
+    return q;
+  }
   function validateExam(value, pages) {
     if (!value || value.version !== 2 || !text(value.title, 200).trim() || !Array.isArray(value.questions) || value.questions.length > 1000) throw new Error('Configuration d’examen invalide.');
     const exam = freshExam(text(value.title, 200).trim());
@@ -646,23 +694,12 @@
     exam.rosterSource = text(value.rosterSource, 250); exam.rosterImportedAt = text(value.rosterImportedAt, 100);
     exam.nameRegion = validateRegion(value.nameRegion, pages);
     const zoneIds = new Set(['name', ...value.questions.map(q => q.id)]);
-    exam.questions = value.questions.map((source, index) => {
-      if (!Array.isArray(source.criteria) || source.criteria.length > 100) throw new Error('Barème invalide.');
-      const q = freshQuestion(index + 1);
-      q.title = text(source.title, 140); q.statement = text(source.statement, 20000); q.expectedAnswer = text(source.expectedAnswer, 30000); q.region = validateRegion(source.region, pages);
-      if (source.additionalRegions != null) {
-        if (!Array.isArray(source.additionalRegions) || source.additionalRegions.length > (q.region ? 99 : 100)) throw new Error('Liste de zones de réponse invalide.');
-        q.additionalRegions = source.additionalRegions.map(r => {
-          if (!r || typeof r.id !== 'string' || !r.id || r.id.length > 200 || zoneIds.has(r.id)) throw new Error('Identifiant de zone de réponse invalide.');
-          zoneIds.add(r.id); return { ...validateRegion(r, pages), id: uid() };
-        });
-      }
-      if (source.maxPoints !== null && (!Number.isFinite(source.maxPoints) || source.maxPoints < 0 || source.maxPoints > 10000)) throw new Error('Nombre de points invalide.');
-      q.maxPoints = source.maxPoints;
-      q.criteria = source.criteria.map(c => {
-        if (c.points !== null && (!Number.isFinite(c.points) || c.points < 0 || c.points > 10000)) throw new Error('Points de critère invalides.');
-        return { id: uid(), description: text(c.description, 6000), points: c.points };
-      });
+    exam.questions = value.questions.map(source => {
+      const zoneMap = new Map(), id = uid();
+      const q = validateQuestionConfiguration(source, id, pages, zoneIds, zoneMap);
+      if (source.configurationConfirmed !== undefined && typeof source.configurationConfirmed !== 'boolean') throw new Error('Confirmation de question invalide.');
+      if (source.configurationConfirmed !== undefined) q.configurationConfirmed = source.configurationConfirmed;
+      if (source.configurationDraft != null) q.configurationDraft = validateQuestionConfiguration(source.configurationDraft, id, pages, zoneIds, zoneMap);
       if (source.confusionReport != null) q.confusionReport = ConfusionCore.restore(source.confusionReport);
       return q;
     });
@@ -746,12 +783,23 @@
     sync();
   });
   for (const [id, field] of [['questionTitle', 'title'], ['statement', 'statement'], ['expectedAnswer', 'expectedAnswer'], ['maxPoints', 'maxPoints']]) $(id).addEventListener('input', () => {
-    const q = question(); if (!q) return;
+    const q = editQuestion(); if (!q) return;
     q[field] = field === 'maxPoints' ? Number.isFinite($(id).valueAsNumber) && $(id).valueAsNumber >= 0 && $(id).valueAsNumber <= 10000 ? $(id).valueAsNumber : null : $(id).value;
     clearProposal(); change(); renderOverlays(); sync();
   });
   $('questionForm').addEventListener('submit', event => event.preventDefault());
-  $('addCriterion').addEventListener('click', () => { const q = question(); if (!q || q.criteria.length >= 100) return; q.criteria.push({ id: uid(), description: '', points: 0 }); clearProposal(); renderCriteria(); change(); sync(); });
+  $('cancelQuestionChanges').addEventListener('click', async () => {
+    const q = storedQuestion(); if (!q?.configurationDraft) return;
+    delete q.configurationDraft;
+    renderConfiguration(); change(); sync();
+    await selectZone('question', q.id, selection.zoneId);
+  });
+  $('confirmQuestionChanges').addEventListener('click', () => {
+    const q = storedQuestion(), draft = question(); if (!q || issues(draft).length) return;
+    Object.assign(q, questionConfiguration(draft)); q.configurationConfirmed = true; delete q.configurationDraft;
+    renderConfiguration(); change(); sync();
+  });
+  $('addCriterion').addEventListener('click', () => { const q = question(); if (!q || q.criteria.length >= 100) return; editQuestion().criteria.push({ id: uid(), description: '', points: 0 }); clearProposal(); renderCriteria(); change(); sync(); });
   $('addQuestion').addEventListener('click', () => setTool('question'));
   $('addResponseZone').addEventListener('click', () => { if (question()) setTool(tool === 'add-region' ? 'select' : 'add-region'); });
   $('previousPage').addEventListener('click', () => { void changePage(current.page - 1); }); $('nextPage').addEventListener('click', () => { void changePage(current.page + 1); });
@@ -770,7 +818,7 @@
   $('cancelGeneration').addEventListener('click', () => controller?.abort()); $('discardProposal').addEventListener('click', clearProposal);
   $('applyProposal').addEventListener('click', () => {
     const q = question(); if (!proposal || !q || proposal.questionId !== q.id) return;
-    q.criteria = proposal.result.criteria.map(c => ({ id: uid(), description: c.description, points: c.points }));
+    editQuestion().criteria = proposal.result.criteria.map(c => ({ id: uid(), description: c.description, points: c.points }));
     renderConfiguration(); change(); sync();
   });
   $('importBackupButton').addEventListener('click', () => $('backupInput').click());

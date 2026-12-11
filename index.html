@@ -83,9 +83,8 @@
                 <div class="field-heading rubric-heading"><h3>Barème par critères</h3><button id="generateRubric" class="text-button ai-button" type="button">Proposer avec GPT</button></div><p class="field-help">Chaque critère est noté en tout ou rien : tous ses points s’il est parfaitement validé, sinon zéro. La note est la somme des critères validés.</p><div id="rubricRows"></div><button id="addCriterion" class="text-button add-criterion" type="button">Ajouter un critère</button><p id="rubricTotal" class="rubric-total" role="status"></p>
                 <div id="questionValidation" class="question-validation" role="status"></div>
                 <p id="aiStatus" class="api-status" role="status"></p><button id="cancelGeneration" class="button secondary" type="button" hidden>Annuler la génération</button><div id="proposalBox" class="proposal-box" hidden><h3 id="proposalHeading"></h3><p class="field-help">Relisez cette proposition avant de l’utiliser.</p><div id="proposalContent"></div><div class="proposal-actions"><button id="applyProposal" class="button primary" type="button">Utiliser cette proposition</button><button id="discardProposal" class="text-button" type="button">Ignorer</button></div></div>
-                <p class="field-help ai-privacy">Pour la réponse attendue, GPT reçoit l’énoncé, les points et les images des zones de cette question. La réponse générée est insérée directement et reste modifiable. Pour le barème, seuls l’énoncé, la réponse attendue et les points sont envoyés.</p>
+                <div class="question-actions"><button id="cancelQuestionChanges" class="button secondary" type="button">Annuler les modifications</button><button id="confirmQuestionChanges" class="button primary" type="button">Confirmer les modifications</button></div>
               </form>
-              <details id="regionDetails" class="region-details" hidden open><summary>Vérifier la zone sélectionnée</summary><div id="cropPreview" class="crop-preview"><img id="cropImage" alt="Zone sélectionnée de la feuille réponse"></div></details>
             </section>
           </aside>
         </div>

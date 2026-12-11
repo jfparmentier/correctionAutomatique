@@ -7,6 +7,7 @@
   const el = (tag, cls = '', text) => { const n = document.createElement(tag); n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const setRect = (node, r) => { node.style.left = `${r.x * 100}%`; node.style.top = `${r.y * 100}%`; node.style.width = `${r.w * 100}%`; node.style.height = `${r.h * 100}%`; };
   const MAX_BYTES = 80 * 1024 * 1024;
+  const DRAG_THRESHOLD = 4;
   async function openPDF(data) {
     if (!(data?.bytes instanceof Uint8Array) || data.bytes.length > MAX_BYTES || !new TextDecoder('latin1').decode(data.bytes.subarray(0, 1024)).includes('%PDF-')) throw new Error('PDF invalide ou supérieur à 80 Mo.');
     let password = false;
@@ -539,11 +540,16 @@
         const ghost = event.target.closest('[data-zone-id]'); if (ghost) { this.selectedZone = ghost.dataset.zoneId; this.drawZones(); }
         const selected = this.regions().find(r => r.id === this.selectedZone);
         if (!selected || (!ghost && !event.target.closest('#copyActiveZone'))) return;
-        event.preventDefault(); this.drag = { pointerId: event.pointerId, start: this.point(event), original: selected.region, mode: event.target.dataset.handle || 'move', draft: null };
+        event.preventDefault(); this.drag = { pointerId: event.pointerId, start: this.point(event), startClient: { x: event.clientX, y: event.clientY }, started: false, original: selected.region, mode: event.target.dataset.handle || 'move', draft: null };
         $('copyZoneLayer').setPointerCapture(event.pointerId);
       });
       $('copyZoneLayer').addEventListener('pointermove', event => {
         const d = this.drag; if (!d || d.pointerId !== event.pointerId) return;
+        // Tiny movements must not create overrides or invalidate saved corrections.
+        if (!d.started) {
+          if (Math.hypot(event.clientX - d.startClient.x, event.clientY - d.startClient.y) < DRAG_THRESHOLD) return;
+          d.started = true;
+        }
         const p = this.point(event), r = d.original;
         if (d.mode === 'move') d.draft = { ...r, x: clamp(r.x + p.x - d.start.x, 0, Math.max(0, 1 - r.w)), y: clamp(r.y + p.y - d.start.y, 0, Math.max(0, 1 - r.h)) };
         else {

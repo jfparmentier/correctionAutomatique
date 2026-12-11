@@ -305,7 +305,7 @@ async function main() {
   responses.push(result([3])); await page.locator('#runGrading').click(); await idle(); await saved(); await choose(0); assert.match(await page.locator('#gradingSummary').innerText(), /^4 \/ 4/);
   checked('Un recadrage depuis Copies périme uniquement la note de la question et de la copie concernées');
   const beforeRubricChange = (await state())[0].copies.map(c => structuredClone(c.grades));
-  await page.locator('#configurationTab').click(); await idle(); await page.locator('#zoneList .zone-item').nth(1).click(); await page.locator('#rubricRows textarea').first().fill('Axes et unités, avec justification explicite'); await saved(); await grading(); await choose(0);
+  await page.locator('#configurationTab').click(); await idle(); await page.locator('#zoneList .zone-item').nth(1).click(); await page.locator('#rubricRows textarea').first().fill('Axes et unités, avec justification explicite'); await page.locator('#confirmQuestionChanges').click(); await saved(); await grading(); await choose(0);
   assert.match(await page.locator('#gradingSummary').innerText(), /^2 \/ 4.*2 à vérifier/);
   await page.locator('#gradingState').selectOption('manual'); assert.deepEqual(await visibleCopies(), [1, 2]);
   assert.match(await row(1).locator('.grade-score').innerText(), /^0,5 \/ 2/);

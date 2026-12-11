@@ -296,15 +296,12 @@
 .question-validation { color: #8d7443; font-size: 12px; margin-top: 12px; }
 .question-validation.valid { color: #287759; }
 .danger-text { color: #a46959; font-size: 12px; }
-.region-details { margin-top: 20px; border-top: 1px solid #e0e7e9; padding-top: 17px; color: #758992; font-size: 13px; }
-.region-details summary { cursor: pointer; margin-bottom: 10px; }
-.region-details .crop-preview img { max-height: 170px; }
+.question-actions { display: grid; gap: 8px; margin-top: 18px; }
 .proposal-box { background: #eef7f3; border: 1px solid #cfe5db; padding: 15px; border-radius: 7px; margin-top: 15px; }
 .proposal-box h3 { font-size: 15px; font-weight: 600; }
 #proposalContent { white-space: pre-wrap; font-size: 14px; line-height: 1.7; margin-top: 12px; overflow-wrap: anywhere; }
 .proposal-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .proposal-actions .button { font-size: 12px; }
-.ai-privacy { margin-top: 15px; padding-top: 10px; border-top: 1px solid #e7ecee; }
 .api-status:empty { display: none; }
 .exam-inspector .field-help { font-size: 12px; }
 #examGrid:empty { display: none; }

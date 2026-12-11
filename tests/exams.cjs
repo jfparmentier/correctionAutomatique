@@ -51,7 +51,15 @@ async function fillQuestion(title, points, criteria) {
     await page.locator('#addCriterion').click();
     await page.locator('.rubric-row textarea').last().fill(description); await page.locator('.rubric-row input').last().fill(String(score));
   }
+  await page.locator('#confirmQuestionChanges').click();
   await saved();
+}
+async function selectedCrop() {
+  return page.evaluate(async () => {
+    const exam = (await ExamStore.readSavedMetadata(document.getElementById('editorView').dataset.examId)).exam;
+    const q = exam.questions.map(q => q.configurationDraft || q).find(q => q.title === document.getElementById('questionTitle').value);
+    return BatchPDF.cropCanvas(document.getElementById('pdfCanvas'), q.region).toDataURL('image/png');
+  });
 }
 async function upload(name = 'exemple_feuille_reponse.pdf') {
   await page.locator('#pdfInput').setInputFiles(path.join(root, 'exemple', name));
@@ -88,17 +96,19 @@ async function main() {
   assert.equal(await page.locator('#configurationTab').getAttribute('data-complete'), 'false');
   await page.locator('#maxPoints').fill('0.3'); await page.locator('.rubric-row input').first().fill('0.1'); await page.locator('#addCriterion').click();
   await page.locator('.rubric-row textarea').last().fill('Justification'); await page.locator('.rubric-row input').last().fill('0.2');
+  await page.locator('#confirmQuestionChanges').click();
   assert.equal(await page.locator('#configurationTab').getAttribute('data-complete'), 'true');
   await page.locator('#maxPoints').fill('1'); await page.locator('.rubric-row input').first().fill('0.5'); await page.locator('.rubric-row input').last().fill('0.5');
-  await saved(); checked('Validation du barème, détection des totaux incohérents et prise en charge des points décimaux');
+  await page.locator('#confirmQuestionChanges').click(); await saved(); checked('Validation du barème, détection des totaux incohérents et prise en charge des points décimaux');
   await page.locator('#nextPage').click(); await page.waitForFunction(() => document.getElementById('pageLabel').textContent === 'Page 2 / 2' && !document.getElementById('addQuestion').disabled);
   await draw('#addQuestion', 0.12, 0.2, 0.62, 0.1); await fillQuestion('Bilan énergétique', 2, [['Bilan et signes', 2]]);
   await page.locator('#zoneList .zone-item').nth(1).click();
   await page.waitForFunction(() => document.getElementById('pageLabel').textContent === 'Page 1 / 2' && document.getElementById('questionTitle').value === 'Diagramme P-V');
   assert.equal(await page.locator('#maxPoints').inputValue(), '3'); assert.equal(await page.locator('.rubric-row').count(), 2);
-  const cropBefore = await page.locator('#cropImage').getAttribute('src');
-  await page.locator('#zoomIn').click(); assert.equal(await page.locator('#cropImage').getAttribute('src'), cropBefore); await page.locator('#fitPage').click();
+  const cropBefore = await selectedCrop();
+  await page.locator('#zoomIn').click(); assert.equal(await selectedCrop(), cropBefore); await page.locator('#fitPage').click();
   await page.locator('#selectionBox').focus(); await page.keyboard.press('ArrowRight'); await saved();
+  await page.locator('#confirmQuestionChanges').click(); await saved();
   assert.equal(await page.locator('#zoneList .zone-item').count(), 4);
   const geometry = await getBackup('geometry.json');
   assert.ok(Math.abs(geometry.data.exam.nameRegion.x - .13) < .00001);
@@ -116,7 +126,7 @@ async function main() {
   checked('Examens indépendants : changer d’examen conserve son PDF, ses questions et ses barèmes');
   await page.locator('#settingsButton').click(); await page.locator('#apiKey').fill(key); await page.locator('#settingsForm button[type=submit]').click();
   await page.locator('#settingsDialog').waitFor({ state: 'hidden' });
-  const selectedCrop = await page.locator('#cropImage').getAttribute('src'); let sent;
+  const selectedCropImage = await selectedCrop(); let sent;
   await page.locator('#expectedAnswer').fill(''); assert.equal(await page.locator('#generateRubric').isDisabled(), true);
   await mock(200, response({ expectedAnswer: 'Réponse proposée pour le diagramme.' }), body => { sent = body; });
   await page.locator('#generateExpected').click(); await aiDone();
@@ -128,14 +138,14 @@ async function main() {
   assert.equal(sent.input.length, 1); assert.equal(sent.input[0].role, 'user');
   assert.deepEqual(sent.input[0].content.map(c => c.type), ['input_text', 'input_image']);
   assert.deepEqual(JSON.parse(sent.input[0].content[0].text), { enonce: await page.locator('#statement').inputValue(), points: 3 });
-  assert.equal(sent.input[0].content[1].image_url, selectedCrop); assert.equal(sent.input[0].content[1].detail, 'high');
+  assert.equal(sent.input[0].content[1].image_url, selectedCropImage); assert.equal(sent.input[0].content[1].detail, 'high');
   assert.equal(JSON.stringify(sent).includes('exemple_feuille'), false); assert.equal(JSON.stringify(sent).includes('Travail échangé'), false); assert.equal(JSON.stringify(sent).includes(key), false);
   await saved();
-  checked('Réponse attendue : PNG envoyé identique au recadrage affiché, insertion immédiate sans validation et sauvegarde automatique');
+  checked('Réponse attendue : PNG envoyé identique au cadrage, insertion dans le brouillon et sauvegarde automatique');
   await page.locator('#expectedAnswer').fill('Réponse retouchée manuellement.');
   await page.locator('#nextPage').click(); await page.waitForFunction(() => document.getElementById('pageLabel').textContent === 'Page 2 / 2' && !document.getElementById('generateExpected').disabled);
   await page.locator('#generateExpected').click(); await aiDone();
-  assert.equal(sent.input[0].content[1].image_url, selectedCrop);
+  assert.equal(sent.input[0].content[1].image_url, selectedCropImage);
   assert.equal(await page.locator('#pageLabel').innerText(), 'Page 2 / 2'); assert.equal(await page.locator('#proposalBox').isVisible(), false);
   assert.equal(await page.locator('#expectedAnswer').inputValue(), 'Réponse proposée pour le diagramme.');
   await page.locator('#previousPage').click(); await page.waitForFunction(() => document.getElementById('pageLabel').textContent === 'Page 1 / 2' && !document.getElementById('generateExpected').disabled);
@@ -178,7 +188,7 @@ async function main() {
   assert.match(await page.locator('#aiStatus').innerText(), /Délai dépassé/);
   assert.equal(await page.locator('#expectedAnswer').inputValue(), 'Réponse proposée pour le diagramme.');
   checked('Refus des barèmes incohérents, gestion des erreurs API, annulation et délai sans écraser les champs');
-  await saved(); const backup = await getBackup('exam.json');
+  await page.locator('#confirmQuestionChanges').click(); await saved(); const backup = await getBackup('exam.json');
   assert.equal(JSON.stringify(backup.data).includes(key), false); assert.equal(backup.data.exam.questions.length, 3);
   assert.equal(Buffer.from(backup.data.document.bytes, 'base64').length, (await fs.stat(path.join(root, 'exemple', 'exemple_feuille_reponse.pdf'))).size);
   const storedSecret = await page.evaluate(async key => {

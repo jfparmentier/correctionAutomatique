@@ -146,6 +146,7 @@ async function main() {
   await page.waitForFunction(() => document.getElementById('notice').textContent.includes('contient des lots'));
   assert.equal(await page.locator('#confirmDialog').isVisible(), false);
   await page.locator('#zoneList .zone-item').nth(1).click(); await page.locator('#selectionBox').focus(); await page.keyboard.press('ArrowRight'); await save();
+  await page.locator('#confirmQuestionChanges').click(); await save();
   await copiesTab(); assert.equal(await page.locator('#batchReadiness').innerText(), 'À vérifier'); await page.locator('#validateBatch').click(); await save();
   checked('Gabarit protégé tant que des lots existent ; changement des zones signalé comme nécessitant une vérification');
   await page.locator('#batchInput').setInputFiles(path.join(root, 'exemple', 'exemple_copies.pdf')); await idle();

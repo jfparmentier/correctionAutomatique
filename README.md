@@ -28,7 +28,7 @@ dans un JavaScript chargé par le navigateur est accessible aux visiteurs.
 5. Renseigner l'intitulé, l'énoncé, la description de la réponse attendue, les points et les critères du barème.
 6. Ajouter les autres questions. Cliquer sur une question dans la liste pour retrouver sa page et sa configuration.
 
-Les champs sont sauvegardés automatiquement, même s'ils sont encore incomplets. La coche **Configuration** apparaît lorsque le PDF, l'identité et au moins une question sont entièrement configurés. Les onglets **Copies**, **Attribution**, **Correction**, puis **Résultats et exports**, permettent d’importer, d’identifier, de corriger les copies et d’exporter les notes.
+Les modifications d’une question sont sauvegardées automatiquement en brouillon, même si elles sont encore incomplètes. **Confirmer les modifications** applique son intitulé, ses zones, son énoncé, sa réponse attendue et son barème. **Annuler les modifications** rétablit sa dernière configuration confirmée. Un changement de question, de phase ou une fermeture conserve les brouillons ; la coche **Configuration** disparaît tant qu’une question reste à confirmer. Elle apparaît lorsque le PDF, l’identité et toutes les questions sont entièrement configurés et confirmés. Les onglets **Copies**, **Attribution**, **Correction**, puis **Résultats et exports**, permettent d’importer, d’identifier, de corriger les copies et d’exporter les notes.
 
 Le logo **copies**, en haut du menu de gauche, ramène à **Mes examens**. Les étapes de l’examen sont accessibles dans ce menu, avec **Réglages GPT** tout en bas. Une coche indique les étapes complètes ou validées ; elle est recalculée si les zones, les attributions ou les corrections changent.
 
@@ -42,8 +42,9 @@ Le barème est **additif, avec des critères notés en tout ou rien** : un crit�
 
 - Cliquer sur une zone ou sur son entrée dans la liste pour la sélectionner.
 - Déplacer le cadre ou tirer ses coins pour le redimensionner.
+- À la souris, le déplacement ou le redimensionnement commence après un mouvement d’au moins 4 pixels à l’écran, quel que soit le zoom. Les petits mouvements conservent exactement le cadre d’origine, sans sauvegarde ni remise en cause des corrections. Cette protection s’applique aussi aux cadres ajustés dans **Copies**.
 - Utiliser les flèches du clavier lorsque le cadre a le focus ; Maj accélère le déplacement.
-- Contrôler l’aperçu dans **Vérifier la zone sélectionnée**.
+- Contrôler les cadres directement sur la feuille réponse, puis confirmer les modifications de la question. Un cadre modifié en brouillon ne change pas les recadrages utilisés pour les copies et leurs corrections.
 - Pour une question ayant plusieurs zones, cliquer sur **Zone N · page P** dans **Zones de réponse** pour sélectionner son cadre et retrouver sa page. **Retirer** supprime uniquement ce cadre. Échap annule l’ajout d’une zone.
 - La touche Supprimer retire le cadre sélectionné, en conservant la configuration de la question. Sélectionner la question sans zone puis dessiner son nouveau cadre.
 - Le zoom ne change pas les coordonnées de la zone. La page et les coordonnées normalisées sont enregistrées.
@@ -95,7 +96,7 @@ Dans une copie, les réglages s’appliquent uniquement à la **page source affi
 
 Les PDF originaux et le gabarit ne sont pas modifiés. Le recadrage utilise le rendu après correction d’orientation et de redressement. Les zones qui débordent de la page sont signalées et empêchent la validation. En modifiant le découpage, les ajustements individuels d’une page qui change de position dans le gabarit sont réinitialisés ; sa correction d’orientation et ses réglages manuels globaux sont conservés. Un recalage automatique lié à une autre position dans le gabarit est retiré ; relancer alors **Recaler ce lot**.
 
-Modifier les cadres d’un lot ou les zones du gabarit nécessite une nouvelle vérification du lot. Modifier le titre du lot ou naviguer dans ses copies ne retire pas sa validation.
+Modifier les cadres d’un lot ou confirmer une modification des zones du gabarit nécessite une nouvelle vérification du lot. Les zones en brouillon ne changent pas les cadres des copies. Modifier le titre du lot ou naviguer dans ses copies ne retire pas sa validation.
 
 Aucun appel LLM ou autre accès réseau n’est effectué pendant l’import, l’affichage ou l’ajustement. Les PDF des copies sont stockés localement, séparément des métadonnées de découpage et d’alignement.
 
@@ -131,7 +132,7 @@ Les erreurs de connexion, de clé, de quota ou de délai arrêtent la file ; les
 
 Le modèle utilisé est celui des **questions** dans **Réglages GPT**. Chaque requête contient uniquement le PNG de la réponse après ajustement, l’énoncé, la réponse attendue, les points et les critères de cette question. Pour une question ayant plusieurs zones, ce PNG regroupe tous ses recadrages dans l’ordre de la liste, avec leur numéro et leur page et est utilisé pour les rapports de confusion. Dans Correction, les zones sont affichées côte à côte, de gauche à droite ; un défilement horizontal permet de parcourir la bande si elle dépasse la largeur disponible. Une seule note et un seul barème s’appliquent à l’ensemble. Les noms, la liste des étudiants, les noms de fichiers, les autres questions et le PDF complet ne sont pas ajoutés à la requête. Le contenu manuscrit est traité comme une donnée à évaluer, et non comme une instruction. Les sorties suivent un [schéma JSON structuré](https://developers.openai.com/api/docs/guides/structured-outputs) ; l’application vérifie aussi que chaque critère reçoit exactement zéro ou la totalité de sa pondération, la présence de tous les critères et l’égalité entre leur somme et la note. Les points partiels sont refusés même si le total respecte le maximum de la question. Un résultat incohérent est refusé pour cette copie, sans bloquer les suivantes.
 
-Une modification de l’énoncé, de la réponse attendue ou du barème signale les notes GPT de cette question **À revoir**, jusqu’à leur nouvelle correction. Les évaluations manuelles de la même réponse restent retenues avec leur note, leurs points et leur justification d’origine ; elles ne sont pas renvoyées à GPT. Un changement de recadrage concerne les résultats dont l’extrait a changé ; modifier les pages d’une copie nécessite de revoir ses notes. Les anciennes notes à revoir restent affichées jusqu’à leur remplacement par une correction actuelle. Modifier une autre question ou l’identité d’un étudiant ne périme pas ces notes. Les réglages de modèle peuvent être changés pour une nouvelle correction, sans effacer les résultats existants.
+Une modification confirmée de l’énoncé, de la réponse attendue ou du barème signale les notes GPT de cette question **À revoir**, jusqu’à leur nouvelle correction. Les brouillons ne changent pas les notes existantes. Les évaluations manuelles de la même réponse restent retenues avec leur note, leurs points et leur justification d’origine ; elles ne sont pas renvoyées à GPT. Un changement de recadrage concerne les résultats dont l’extrait a changé ; modifier les pages d’une copie nécessite de revoir ses notes. Les anciennes notes à revoir restent affichées jusqu’à leur remplacement par une correction actuelle. Modifier une autre question ou l’identité d’un étudiant ne périme pas ces notes. Les réglages de modèle peuvent être changés pour une nouvelle correction, sans effacer les résultats existants.
 
 Les erreurs de connexion, de clé, de quota ou de délai arrêtent les nouveaux envois ; les appels déjà partis peuvent terminer et leurs résultats sont conservés. Chaque appel dispose de son propre délai maximal. En cas de limite de débit, diminuer **Corrections et analyses simultanées** puis relancer pour reprendre les réponses manquantes. Les notes, justifications, détails GPT et décisions de l’enseignant sont sauvegardés localement et inclus dans les exports JSON de l’examen ou du lot. L’onglet **Résultats et exports** permet d’exporter les notes en CSV.
 
@@ -151,9 +152,9 @@ Le niveau de raisonnement de la correction est `low` par défaut. Il peut être 
 
 Les choix proposés sont `none`, `minimal`, `low`, `medium`, `high`, `xhigh` et `max` ; les [niveaux acceptés dépendent du modèle](https://developers.openai.com/api/docs/guides/reasoning). Un niveau plus élevé peut augmenter la durée et le coût des corrections. Le choix enregistré dans l’interface est conservé dans ce navigateur et prend priorité sur `config.local.js` après rechargement. Sans choix enregistré, le fichier fournit la valeur initiale ; une valeur invalide est ignorée et le défaut `low` est utilisé. Ce réglage s’applique aux prochains appels de correction des réponses des étudiants ; les notes existantes sont conservées. Les propositions de réponse attendue et de barème gardent leur réglage de raisonnement actuel.
 
-- **Proposer avec GPT**, à côté de la réponse attendue, utilise l'énoncé, les points et une image PNG regroupant toutes les zones de cette question sur la feuille réponse. Au moins une zone doit être définie. La réponse générée est automatiquement validée et insérée dans le champ **Réponse attendue**, puis sauvegardée ; elle reste directement modifiable.
+- **Proposer avec GPT**, à côté de la réponse attendue, utilise l'énoncé, les points et une image PNG regroupant toutes les zones de cette question sur la feuille réponse. Au moins une zone doit être définie. La réponse générée est insérée dans le champ **Réponse attendue** et sauvegardée en brouillon ; elle reste directement modifiable avant **Confirmer les modifications**.
 - **Proposer avec GPT**, à côté du barème, utilise l'énoncé, la réponse attendue et les points.
-- Le barème proposé est affiché pour relecture. **Utiliser cette proposition** remplace les critères ; **Ignorer** conserve les valeurs existantes.
+- Le barème proposé est affiché pour relecture. **Utiliser cette proposition** remplace les critères du brouillon ; **Ignorer** conserve les valeurs existantes. **Confirmer les modifications** applique ensuite la configuration de la question.
 - Toute modification du contexte invalide une proposition de barème qui n'a pas encore été appliquée.
 - Les critères générés sont demandés comme des éléments distincts, notés chacun en tout ou rien, sans palier de points partiels.
 - Un barème généré dont la somme ne correspond pas au total demandé est refusé.
@@ -286,6 +287,8 @@ Ces contrôles de fonctionnement ne mesurent pas la précision sur une classe en
 ```sh
 node tests/exams.cjs
 node tests/response-zones.cjs
+node tests/zone-drag.cjs
+node tests/question-confirmation.cjs
 node tests/exam-duplication.cjs
 node tests/batches.cjs
 node tests/identities.cjs

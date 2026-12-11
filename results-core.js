@@ -36,7 +36,7 @@
     }
     const duplicates = I.duplicates(rows.map(row => ({ copy: { id: row.copy.id, identity: row.identity ? { assignment: row.identity } : null }, number: row.number, proposal: { reliable: false } })));
     for (const row of rows) if (duplicates.has(row.copy.id)) row.warnings.push(`Identité également attribuée à la/aux copie(s) ${duplicates.get(row.copy.id).join(', ')}`);
-    const configuration = !!(exam.template && exam.nameRegion && exam.questions.length && exam.questions.every(q => q.title.trim()) && [...configured.values()].every(Boolean));
+    const configuration = !!(exam.template && exam.nameRegion && exam.questions.length && exam.questions.every(q => q.title.trim() && q.configurationConfirmed !== false && !q.configurationDraft) && [...configured.values()].every(Boolean));
     const copies = batches.length > 0 && batches.every(batch => I.readyBatch(batch, exam));
     const identities = copies && rows.length > 0 && rows.every(row => row.identity && (I.teacherDecision(row.identity) || (!duplicates.has(row.copy.id) && I.match(row.read, exam.roster || []).reason === 'exact')));
     const grading = configuration && copies && rows.length > 0 && rows.every(row => row.grades.every(grade => grade.confirmed));
