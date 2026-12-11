@@ -64,16 +64,20 @@ async function complete(f) {
   }
 }
 async function main() {
-  for (const concurrency of [1, 2, undefined, 10]) {
-    const f = fixture(concurrency), run = f.workspace.generate(f.state), limit = concurrency ?? 5;
-    await until(() => f.requests.length === limit); assert.equal(f.peak(), limit);
-    f.requests.at(-1).resolve(f.value); await until(() => f.requests.length === limit + 1);
+  for (const [concurrency, limit, count] of [[1, 1, 12], [2, 2, 12], [undefined, 10, 12], [20, 20, 67], [21, 20, 67]]) {
+    const f = fixture(concurrency, count), run = f.workspace.generate(f.state), firstLimit = Math.min(limit, 15);
+    await until(() => f.requests.length === firstLimit); assert.equal(f.peak(), firstLimit);
+    // The first wave contains only 15 answers; larger limits are reached in
+    // the final wave. Check immediate renewal when the first wave has room.
+    if (firstLimit < 15) {
+      f.requests.at(-1).resolve(f.value); await until(() => f.requests.length === firstLimit + 1);
+    }
     await complete(f); await run;
-    assert.equal(f.requests.length, 12); assert.equal(Object.keys(f.state.cache.analyses).length, 12);
-    assert.equal(f.peak(), limit); assert.equal(f.peakWrites(), 1); assert.equal(f.syntheses(), 1);
-    assert.equal(Object.keys(f.writes.at(-1).analyses).length, 12); assert.equal(f.state.error, false);
+    assert.equal(f.requests.length, count); assert.equal(Object.keys(f.state.cache.analyses).length, count);
+    assert.equal(f.peak(), limit); assert.equal(f.peakWrites(), 1); assert.equal(f.syntheses(), count === 12 ? 1 : 3);
+    assert.equal(Object.keys(f.writes.at(-1).analyses).length, count); assert.equal(f.state.error, false);
   }
-  console.log('OK Concurrence 1, 2, 5 par défaut et 10 ; renouvellement immédiat des appels, arrivées désordonnées, sauvegardes sérialisées sans perte et synthèse après leur achèvement.');
+  console.log('OK Concurrence 1, 2, 10 par défaut et 20 maximum, même si 21 est fourni ; renouvellement immédiat des appels, arrivées désordonnées, sauvegardes sérialisées sans perte et synthèse après leur achèvement.');
 
   const quota = fixture(3), quotaRun = quota.workspace.generate(quota.state);
   await until(() => quota.requests.length === 3); quota.requests[0].reject(new Error('Quota atteint'));

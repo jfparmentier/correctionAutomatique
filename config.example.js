@@ -5,7 +5,7 @@ window.COPIES_CONFIG = {
   apiKey: '',
   models: { analysis: 'gpt-5.4' },
   gradingReasoningEffort: 'low',
-  gradingConcurrency: 5,
+  gradingConcurrency: 10,
   timeoutMs: 120000,
   confusionSynthesisTimeoutMs: 300000
 };

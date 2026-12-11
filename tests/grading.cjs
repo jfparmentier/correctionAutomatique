@@ -103,11 +103,11 @@ async function launch(gradingReasoningEffort, gradingConcurrency) {
 async function main() {
   temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'copies-grading-')); await fs.mkdir(output, { recursive: true }); await launch(); report.browser = context.browser().version();
   await page.locator('#settingsButton').click();
-  assert.equal(await page.getByLabel('Corrections et analyses simultanées', { exact: true }).inputValue(), '5');
+  assert.equal(await page.getByLabel('Corrections et analyses simultanées', { exact: true }).inputValue(), '10');
   assert.equal(await page.getByLabel('Niveau de raisonnement pour la correction').inputValue(), 'low');
   await page.locator('[data-close="settingsDialog"]').click();
-  await context.close(); await launch('invalid', 11); await page.locator('#settingsButton').click();
-  assert.equal(await page.locator('#gradingConcurrency').inputValue(), '5');
+  await context.close(); await launch('invalid', 21); await page.locator('#settingsButton').click();
+  assert.equal(await page.locator('#gradingConcurrency').inputValue(), '10');
   assert.equal(await page.locator('#gradingReasoningEffort').inputValue(), 'low');
   await page.locator('[data-close="settingsDialog"]').click();
   checked('Réglage de raisonnement absent ou invalide : défaut low conservé');
@@ -122,7 +122,7 @@ async function main() {
   assert.equal(await page.locator('#gradingConcurrency').inputValue(), '3');
   await page.locator('#gradingConcurrency').fill('0');
   assert.equal(await page.locator('#gradingConcurrency').evaluate(n => n.checkValidity()), false);
-  await page.locator('#gradingConcurrency').fill('11');
+  await page.locator('#gradingConcurrency').fill('21');
   assert.equal(await page.locator('#gradingConcurrency').evaluate(n => n.checkValidity()), false);
   await page.locator('#gradingConcurrency').fill('2.5');
   assert.equal(await page.locator('#gradingConcurrency').evaluate(n => n.checkValidity()), false);
@@ -144,18 +144,19 @@ async function main() {
   await page.screenshot({ path: path.join(output, 'gpt-settings-mobile.png') });
   await page.setViewportSize({ width: 1600, height: 1100 });
   await page.locator('#gradingReasoningEffort').selectOption('high');
-  await page.locator('#gradingConcurrency').fill('5');
+  await page.locator('#gradingConcurrency').fill('20');
+  assert.equal(await page.locator('#gradingConcurrency').evaluate(n => n.checkValidity()), true);
   await page.getByRole('button', { name: 'Enregistrer les réglages', exact: true }).click();
   await page.locator('#settingsDialog').waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => ExamStore.getSetting('gradingReasoningEffort')), 'high');
   await page.reload(); await page.waitForFunction(() => !document.getElementById('libraryButton').disabled);
   await page.locator('#settingsButton').click();
   assert.equal(await page.locator('#gradingReasoningEffort').inputValue(), 'high');
-  assert.equal(await page.locator('#gradingConcurrency').inputValue(), '5');
+  assert.equal(await page.locator('#gradingConcurrency').inputValue(), '20');
   await page.screenshot({ path: path.join(output, 'gpt-settings-desktop.png') });
   await page.locator('[data-close="settingsDialog"]').click();
   checked('Choix high sauvegardé et restauré après rechargement ; dialogue utilisable sur mobile et ordinateur, sans appel API');
-  checked('Corrections simultanées : défaut 5, configuration locale, bornes entières de 1 à 10, annulation et choix sauvegardé prioritaire après fermeture et rechargement');
+  checked('Corrections simultanées : défaut 10, configuration locale, bornes entières de 1 à 20, annulation et choix sauvegardé prioritaire après fermeture et rechargement');
   const validation = await page.evaluate(async () => {
     const C = GradingCore, q = { id: 'q', title: 'Titre', region: { page: 1, x: .1, y: .1, w: .4, h: .2 }, statement: 'Énoncé', expectedAnswer: 'Attendu', maxPoints: 2, criteria: [{ id: 'a', description: 'A', points: 1.5 }, { id: 'b', description: 'B', points: .5 }] };
     const good = { score: 1.5, comment: 'Justification', needsReview: false, reviewReason: '', criteria: [{ number: 2, points: 0 }, { number: 1, points: 1.5 }] };

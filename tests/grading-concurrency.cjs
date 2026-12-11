@@ -62,8 +62,8 @@ async function complete(f) {
   }
 }
 async function main() {
-  for (const concurrency of [undefined, 1, 2, 10]) {
-    const f = fixture(concurrency), limit = concurrency ?? 5, run = f.workspace.correct(f.items);
+  for (const [concurrency, limit] of [[undefined, 10], [1, 1], [2, 2], [20, 20], [21, 20]]) {
+    const f = fixture(concurrency, 24), run = f.workspace.correct(f.items);
     await until(() => f.requests.length === limit);
     assert.equal(f.peak(), limit);
     // Let a later answer arrive first. The next request must start without
@@ -80,9 +80,9 @@ async function main() {
       assert.equal(saved.sourceKey, item.ctx.sourceKey);
     }
     assert.equal(f.workspace.pending, 0); assert.equal(f.workspace.busy, false);
-    assert.match(f.control('gradingProgress').textContent, /Correction terminée.*12 réponse/);
+    assert.match(f.control('gradingProgress').textContent, /Correction terminée.*24 réponse/);
   }
-  console.log('OK Concurrence 1, 2, 5 par défaut et 10 ; renouvellement immédiat des appels et sauvegarde des réponses dans le désordre sur deux questions et deux lots.');
+  console.log('OK Concurrence 1, 2, 10 par défaut et 20 maximum, même si 21 est fourni ; renouvellement immédiat des appels et sauvegarde des réponses dans le désordre sur deux questions et deux lots.');
 
   for (const action of ['button', 'escape']) {
     const f = fixture(3), run = f.workspace.correct(f.items);

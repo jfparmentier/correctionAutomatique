@@ -26,8 +26,8 @@
   let models = { analysis: config.models?.analysis || 'gpt-5.4' };
   const validReasoningEffort = value => ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value);
   let gradingReasoningEffort = validReasoningEffort(config.gradingReasoningEffort) ? config.gradingReasoningEffort : 'low';
-  const validGradingConcurrency = value => Number.isInteger(value) && value >= 1 && value <= 10;
-  let gradingConcurrency = validGradingConcurrency(config.gradingConcurrency) ? config.gradingConcurrency : 5;
+  const validGradingConcurrency = value => Number.isInteger(value) && value >= 1 && value <= 20;
+  let gradingConcurrency = validGradingConcurrency(config.gradingConcurrency) ? config.gradingConcurrency : 10;
   const dirtyDocuments = new Map();
   const batches = new BatchWorkspace({
     store, busy: value => { batchBusy = value; sync(); },

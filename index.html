@@ -119,8 +119,8 @@
     </select>
     <p id="gradingReasoningHelp" class="field-help">Choisissez un niveau pris en charge par le modèle. Un niveau plus élevé peut augmenter la durée et le coût des corrections.</p>
     <label class="field-label" for="gradingConcurrency">Corrections et analyses simultanées</label>
-    <input id="gradingConcurrency" class="full-input" type="number" min="1" max="10" step="1" value="5" required aria-describedby="gradingConcurrencyHelp">
-    <p id="gradingConcurrencyHelp" class="field-help">De 1 à 10 réponses en parallèle (5 par défaut), pour la correction et les analyses des rapports de confusion. Diminuez ce nombre si la limite de débit API est atteinte.</p>
+    <input id="gradingConcurrency" class="full-input" type="number" min="1" max="20" step="1" value="10" required aria-describedby="gradingConcurrencyHelp">
+    <p id="gradingConcurrencyHelp" class="field-help">De 1 à 20 réponses en parallèle (10 par défaut), pour la correction et les analyses des rapports de confusion. Diminuez ce nombre si la limite de débit API est atteinte.</p>
     <div class="dialog-actions"><button class="button secondary" type="button" data-close="settingsDialog">Annuler</button><button class="button primary" type="submit">Enregistrer les réglages</button></div>
   </form></dialog>
   <dialog id="confirmDialog"><h2 id="confirmTitle">Confirmer</h2><p id="confirmMessage"></p><div class="dialog-actions"><button id="confirmCancel" class="button secondary" type="button">Annuler</button><button id="confirmAccept" class="button primary" type="button">Confirmer</button></div></dialog>

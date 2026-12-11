@@ -285,7 +285,7 @@
       const credentials = this.hooks.getCredentials();
       if (!credentials.key.trim()) { this.message('Renseignez une clé API dans Réglages GPT, ou notez les réponses manuellement.', true); this.hooks.settings(); return; }
       this.validationNotice = ''; this.running = true; this.stopRequested = false; this.setBusy(true); this.message(); $('gradingProgress').hidden = false;
-      const concurrency = Number.isInteger(credentials.concurrency) ? Math.max(1, Math.min(10, credentials.concurrency)) : 5;
+      const concurrency = Number.isInteger(credentials.concurrency) ? Math.max(1, Math.min(20, credentials.concurrency)) : 10;
       this.controllers = new Set();
       let completed = 0, failed = 0, stopped = false, next = 0;
       const active = new Set();

@@ -156,7 +156,7 @@
       iteration.phase = 'complete'; await this.persist(state);
     }
     async analyzeMissing(state, missing, credentials, signal, options = {}) {
-      const { data, cache } = state, concurrency = Number.isInteger(credentials.concurrency) ? Math.max(1, Math.min(10, credentials.concurrency)) : 5;
+      const { data, cache } = state, concurrency = Number.isInteger(credentials.concurrency) ? Math.max(1, Math.min(20, credentials.concurrency)) : 10;
       const total = options.total ?? data.items.length;
       let next = 0, active = 0, completed = options.completed ?? total - missing.length, stopped = false, firstError;
       const progress = () => this.update(state, `${options.label || 'Analyse des réponses'} : ${completed} / ${total} terminées · ${active} en cours${stopped ? ' · fin des appels déjà lancés…' : '…'}`);
